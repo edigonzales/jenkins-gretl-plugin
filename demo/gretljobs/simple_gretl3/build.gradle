@@ -1,0 +1,18 @@
+import ch.so.agi.gretl.tasks.Gzip
+
+apply plugin: 'ch.so.agi.gretl'
+defaultTasks 'pack'
+
+tasks.register('pack', Gzip) {
+    def uploaded = file('build/in/demo.txt')
+    dataFile = uploaded.isFile() ? uploaded : file('input.txt')
+    gzipFile = file('build/result.txt.gz')
+    doFirst { project.file('build').mkdirs() }
+}
+
+task waitForCancellation {
+    doLast {
+        println 'GRETL-Abbruchtest gestartet'
+        Thread.sleep(120000)
+    }
+}

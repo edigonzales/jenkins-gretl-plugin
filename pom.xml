@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.jenkins-ci.plugins</groupId>
+    <artifactId>plugin</artifactId>
+    <version>6.2250.va_d01d559a_209</version>
+    <relativePath/>
+  </parent>
+  <groupId>ch.so.agi.jenkins</groupId>
+  <artifactId>jenkins-gretl</artifactId>
+  <version>1.0-SNAPSHOT</version>
+  <packaging>hpi</packaging>
+  <name>Jenkins GRETL Plugin</name>
+  <url>https://github.com/edigonzales/jenkins-gretl-plugin</url>
+  <licenses>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/license/mit</url>
+    </license>
+  </licenses>
+  <scm>
+    <connection>scm:git:https://github.com/edigonzales/jenkins-gretl-plugin.git</connection>
+    <developerConnection>scm:git:git@github.com:edigonzales/jenkins-gretl-plugin.git</developerConnection>
+    <url>https://github.com/edigonzales/jenkins-gretl-plugin</url>
+  </scm>
+  <properties>
+    <jenkins.version>2.580.3</jenkins.version>
+    <project.build.outputTimestamp>2026-11-28T00:00:00Z</project.build.outputTimestamp>
+  </properties>
+  <repositories>
+    <repository>
+      <id>repo.jenkins-ci.org</id>
+      <url>https://repo.jenkins-ci.org/releases/</url>
+    </repository>
+  </repositories>
+  <pluginRepositories>
+    <pluginRepository>
+      <id>repo.jenkins-ci.org</id>
+      <url>https://repo.jenkins-ci.org/releases/</url>
+    </pluginRepository>
+  </pluginRepositories>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>io.jenkins.tools.bom</groupId>
+        <artifactId>bom-2.580.x</artifactId>
+        <version>7436.v02974117228b_</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

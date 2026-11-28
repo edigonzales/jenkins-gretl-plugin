@@ -6,7 +6,7 @@ Die [Spezifikation](SPEC.md) führt die prüfbaren Anforderungen. Der [Plan](IMP
 
 Ein Maven-Projekt baut ein HPI mit einer zentralen Pipeline. Verwende Jenkins für Queue, ACLs, Logs, Artefakte, Freigaben und Abbruch. GRETL bleibt in den Original-Images. Halte Jobvertrag, Katalog und Laufidentität gemäss [Architektur](docs/ARCHITECTURE.md) zusammen. Begründe neue Klassen und Abhängigkeiten mit einem Aufrufer oder einer technischen Grenze.
 
-Die Build- und Testbefehle stehen im [README](README.md). Stand P0 sind Maven-Wrapper und Compose geplant. Ab P1 muss der installierte Testaufbau das verifizierte HPI verwenden.
+Baue mit `./mvnw -B -ntp clean verify` und JDK 21. Für Tests am installierten HPI verwende den Compose-Build und die im [README](README.md) dokumentierten Prüfungen.
 
 - [review-change](.agents/skills/review-change/SKILL.md) für unabhängige Reviews substanzieller Änderungen und vor Abschluss.
 - [simplify-change](.agents/skills/simplify-change/SKILL.md) im gleichen Review bei grösseren Entwürfen und Umbauten.

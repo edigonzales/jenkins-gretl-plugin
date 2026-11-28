@@ -1,0 +1,58 @@
+jenkins:
+  numExecutors: 0
+  mode: EXCLUSIVE
+  systemMessage: "Lokale GRETL-Demo"
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: demo-admin
+          password: demo-admin
+        - id: demo-starter
+          password: demo-starter
+        - id: demo-review
+          password: demo-review
+        - id: demo-reader
+          password: demo-reader
+  authorizationStrategy:
+    globalMatrix:
+      entries:
+        - user:
+            name: demo-admin
+            permissions:
+              - Overall/Administer
+        - user:
+            name: demo-starter
+            permissions:
+              - Overall/Read
+              - Job/Read
+              - Job/Build
+              - Job/Cancel
+        - user:
+            name: demo-review
+            permissions:
+              - Overall/Read
+              - Job/Read
+        - user:
+            name: demo-reader
+            permissions:
+              - Overall/Read
+              - Job/Read
+  nodes:
+    - permanent:
+        name: gretl2
+        labelString: demo-gretl2
+        mode: EXCLUSIVE
+        numExecutors: 1
+        remoteFS: /work
+        launcher: inbound
+    - permanent:
+        name: gretl3
+        labelString: demo-gretl3
+        mode: EXCLUSIVE
+        numExecutors: 1
+        remoteFS: /work
+        launcher: inbound
+unclassified:
+  location:
+    url: http://localhost:18080/jenkins/

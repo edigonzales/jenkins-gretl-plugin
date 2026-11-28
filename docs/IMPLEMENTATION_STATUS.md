@@ -15,4 +15,18 @@ Ausgeführt:
 
 Der unabhängige P0-Review mit `review-change` und `simplify-change` prüfte Baum `7c537dc487bf6e824fc25b81af45aca3dd79d08a` gegen die Ausgangsbasis. Er prüfte die Dokumentationsverträge, fünf Referenzstände, Git-Whitespace und 16 lokale Markdown-Dokumente. Als Folge sind die Ablehnung vor der nativen Queue, sichere Review-Verweise, direkte Input-Rechte und ein einziger Gradle-Wertetransport ausdrücklich festgehalten.
 
-P1–P9 und die Funktionsnachweise AT-01–AT-18 sind offen. Die Runtime-Versionsprüfung belegt noch keinen fachlichen GRETL-Ausführungstest.
+Die P0-Versionsprüfung prüfte die Runtime. Die fachlichen Ausführungen folgen in P1.
+
+
+## P1 – Reale Entwicklungsumgebung
+
+Maven-Projekt, Wrapper, HPI-Build und Compose mit JCasC, getrennten Inbound-Agents, lokaler Git-Fixture und PostGIS sind vorhanden. Beide GRETL-Images bleiben unverändert. Die Smoke-Pipelines sind Testhilfsmittel. Ihre Launcher-Ressource stammt aus dem installierten HPI.
+
+- `./mvnw -B -ntp clean verify` lief erfolgreich mit Jenkins-Test-Harness und den vom Plugin Parent erzeugten Prüfungen. `docker compose config --quiet`, Shell-Syntax, Python-Syntax und `git diff --cached --check` liefen ebenfalls.
+- `docker compose down --volumes` entfernte die Ressourcen der zuvor gestarteten Demo. Der nachfolgende Build und Start mit `docker compose up --build -d` erzeugte neue Volumes und Container. Der Controller hatte null Build-Executors und keinen Docker-Socket. Beide Agents meldeten eine aktive WebSocket-Verbindung. Die Git-Fixture lieferte `main` und `feature/branch-only`. PostGIS beantwortete die Abfrage `ST_AsText(ST_MakePoint(7, 47))` mit `POINT(7 47)`.
+- Der unabhängige Review mit `review-change` und `simplify-change` prüfte den vorgemerkten Baum `8e64cbb8413f9e5d87533265139ac3a2fe1aa537` gegen `a7504e6`. Eine simulierte Namenskollision belegte im Review die fehlerhafte Cleanup-Grenze. Nach der Korrektur rief der Launcher im Wiederholungstest ausschliesslich `docker create` auf und propagierte Exitcode 125. Die Bereinigung nach erfolgreicher Erstellung verwendet die Container-ID.
+- Weitere Reviewbefunde sind umgesetzt. Der Smoke-Test liest den Launcher aus dem HPI. Die Git-Fixture wird bei Änderungen der Demo-Dateien neu gebaut. Der Pipeline-Aggregator wurde durch eine gepinnte, kleinere Menge der benötigten Plugins mit aktualisierten Transitiven ersetzt. Der Build meldete mit diesem Stand keine Advisories. Erfolgreiche Testjobs werden entfernt.
+- Der initiale Package-Build scheiterte an `index.jelly`. Der Wrapper im Container wählte ohne `unzip` ein anderes Archiv, weshalb der ZIP-Hash nicht passte. Der Docker-Build verwendet die bereits gepinnte Maven-Distribution. Für den lokalen Wrapper ist `unzip` dokumentiert. Die Git-Fixture verwendet das Agent-Basisimage mit vorhandenem `git daemon`. Die GRETL-3-Demo nutzt die Taskregistrierung der Original-API und legt das Ausgabeverzeichnis ohne Zugriff auf die Gradle-Property an.
+- `python3 -u integration-tests/smoke.py` war gegen das installierte HPI erfolgreich. Das HPI war aktiv und bytegleich mit der Datei im Controller-Image. GRETL 2 und 3 checkten den Job auf einem jeweils passenden Agent aus, verarbeiteten die aus dem Agent übergebenen UTF-8-Testdaten mit dem originalen GRETL-Gzip-Task und lieferten bytegleich wieder entpackbare Artefakte mit UID 1001. Ein unauthentisierter Logzugriff wurde abgewiesen. Jenkins brach einen laufenden GRETL-3-Gradle-Prozess mit Resultat `ABORTED` ab. Der Container war anschliessend entfernt.
+
+P1 belegt AT-01 und AT-02 auf Linux arm64. Die Tests belegen die technische Dateiübergabe aus dem Agent; Formulardateien und deren Grenzen folgen in P5. Die Prüfung der vollständigen Abnahmematrix, der produktive Bestand und ein physischer amd64-Durchlauf bleiben offen.
