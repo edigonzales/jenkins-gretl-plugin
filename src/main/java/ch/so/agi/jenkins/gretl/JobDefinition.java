@@ -1,0 +1,122 @@
+package ch.so.agi.jenkins.gretl;
+
+import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.core.JsonParseException;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.StreamReadConstraints;
+import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.core.util.JsonParserDelegate;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import com.fasterxml.jackson.dataformat.yaml.YAMLParser;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+final class JobDefinition {
+    private static final int MAX_BYTES = 131_072;
+    private static final ObjectMapper YAML = new ObjectMapper(YAMLFactory.builder()
+                    .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+                    .streamReadConstraints(StreamReadConstraints.builder()
+                            .maxNestingDepth(16)
+                            .maxStringLength(MAX_BYTES)
+                            .build())
+                    .build())
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    private static final Schema SCHEMA = loadSchema();
+    private static final int DEFAULT_TIMEOUT = loadTimeout();
+
+    private JobDefinition() {}
+
+    static JsonNode read(String path, InputStream input) throws IOException {
+        byte[] content = input.readNBytes(MAX_BYTES + 1);
+        if (content.length > MAX_BYTES) {
+            throw error(path, "job.yaml", "Die Datei ist grösser als 128 KiB.");
+        }
+        JsonNode definition;
+        try (var inputParser = YAML.getFactory().createParser(content)) {
+            YAMLParser yamlParser = (YAMLParser) inputParser;
+            definition = YAML.readTree(new JsonParserDelegate(yamlParser) {
+                @Override
+                public JsonToken nextToken() throws IOException {
+                    JsonToken token = super.nextToken();
+                    if (yamlParser.isCurrentAlias() || yamlParser.getTypeId() != null) {
+                        String field = yamlParser.currentName();
+                        throw new JsonParseException(
+                                yamlParser, "YAML-Tags und Aliasreferenzen sind nicht erlaubt"
+                                        + (field == null ? "." : " (Feld „" + field + "“)."));
+                    }
+                    return token;
+                }
+            });
+        } catch (JacksonException e) {
+            var location = e.getLocation();
+            String field = location == null ? "job.yaml" : "job.yaml, Zeile " + location.getLineNr();
+            throw error(path, field, e.getOriginalMessage());
+        }
+        if (definition == null || definition.isMissingNode()) {
+            throw error(path, "job.yaml", "Die Datei enthält keine Definition.");
+        }
+        var errors = SCHEMA.validate(definition);
+        if (!errors.isEmpty()) {
+            var first = errors.get(0);
+            throw error(path, first.getInstanceLocation().toString(), first.getMessage());
+        }
+        Set<String> stepNames = new HashSet<>();
+        for (JsonNode step : definition.get("steps")) {
+            String name = step.get("name").asText();
+            if (!stepNames.add(name)) {
+                throw error(path, "steps", "Der Schrittname „" + name + "“ kommt mehrfach vor.");
+            }
+        }
+        return definition;
+    }
+
+    static GretlConfiguration.Profile profile(String path, JsonNode definition, List<GretlConfiguration.Profile> profiles) {
+        String name = definition.get("profile").asText();
+        String label = definition.get("nodeLabel").asText();
+        for (GretlConfiguration.Profile profile : profiles) {
+            if (profile.getName().equals(name)) {
+                if (profile.getNodeLabel().equals(label)) {
+                    return profile;
+                }
+                throw error(path, "nodeLabel", "Das Label „" + label + "“ ist für das Profil „" + name + "“ nicht zugelassen.");
+            }
+        }
+        throw error(path, "profile", "Das Profil „" + name + "“ ist nicht zugelassen.");
+    }
+
+    static int timeout(JsonNode definition) {
+        return definition.path("timeoutMinutes").asInt(DEFAULT_TIMEOUT);
+    }
+
+    static IllegalArgumentException error(String path, String field, String reason) {
+        return new IllegalArgumentException(path + " · " + field + " · " + reason);
+    }
+
+    private static Schema loadSchema() {
+        try (InputStream input = JobDefinition.class.getResourceAsStream("job-v1.schema.json")) {
+            if (input == null) {
+                throw new IOException("job-v1.schema.json fehlt im Plugin.");
+            }
+            return SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(input);
+        } catch (IOException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    private static int loadTimeout() {
+        var value = SCHEMA.getSchemaNode().path("properties").path("timeoutMinutes").path("default");
+        if (!value.isInt()) {
+            throw new IllegalStateException("timeoutMinutes default fehlt im Schema.");
+        }
+        return value.asInt();
+    }
+}

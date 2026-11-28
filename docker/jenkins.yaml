@@ -14,6 +14,8 @@ jenkins:
           password: demo-review
         - id: demo-reader
           password: demo-reader
+        - id: demo-limited
+          password: demo-limited
   authorizationStrategy:
     globalMatrix:
       entries:
@@ -38,6 +40,10 @@ jenkins:
             permissions:
               - Overall/Read
               - Job/Read
+        - user:
+            name: demo-limited
+            permissions:
+              - Overall/Read
   nodes:
     - permanent:
         name: gretl2
@@ -56,3 +62,12 @@ jenkins:
 unclassified:
   location:
     url: http://localhost:18080/jenkins/
+  gretl:
+    sourceUrl: git://git-fixture/gretljobs.git
+    profiles:
+      - name: gretl2
+        nodeLabel: demo-gretl2
+        image: sogis/gretl:2@sha256:3849557c8f4c39dbcc55441c9741d722c651c93b6067d62dbd0a498aa35bf517
+      - name: gretl3
+        nodeLabel: demo-gretl3
+        image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2

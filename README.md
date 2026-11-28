@@ -10,11 +10,11 @@ Voraussetzung ist Docker Engine mit Compose und Unterstützung für Docker-Volum
 docker compose up --build
 ```
 
-Jenkins öffnet unter [localhost:18080/jenkins/](http://localhost:18080/jenkins/). Die synthetischen Benutzer `demo-admin`, `demo-starter`, `demo-review` und `demo-reader` verwenden ihren Namen als Passwort. Port und Test-URL lassen sich mit `GRETL_DEMO_PORT` und `GRETL_TEST_URL` gemeinsam umstellen.
+Jenkins öffnet unter [localhost:18080/jenkins/](http://localhost:18080/jenkins/). Die synthetischen Benutzer `demo-admin`, `demo-starter`, `demo-review`, `demo-reader` und `demo-limited` verwenden ihren Namen als Passwort. Port und Test-URL lassen sich mit `GRETL_DEMO_PORT` und `GRETL_TEST_URL` gemeinsam umstellen.
 
 Der Controller hat keine Build-Executors. Die Agents verbinden sich automatisch, verwenden den lokalen Docker-Socket und teilen mit GRETL jeweils nur den Unterpfad des laufbezogenen Workspace. Der Socket berechtigt den Agent zur Verwaltung des lokalen Docker-Daemons. Verwende die Demo-Agents ausschliesslich für die lokale synthetische Umgebung. GRETL und der Controller erhalten keinen Socket.
 
-Bis P2 dient ein temporärer Smoke-Job dem Laufzeitnachweis. Er kopiert Testdaten in den Agent-Workspace, prüft zwei echte GRETL-Tasks und bricht einen weiteren Lauf ab. Der Fachjobkatalog folgt ab P3.
+Die beiden einfachen Jobs laufen über die im HPI enthaltene Pipeline und ihre [YAML-Definitionen](schema/README.md). Der Test des Jobvertrags startet sie über den serverseitigen Einstieg und prüft ungültige Definitionen, Rechte und das Warten auf einen Agent. Der Fachjobkatalog folgt in P3.
 
 ```sh
 # JDK 21 und unzip für den lokalen HPI-Build
@@ -22,6 +22,7 @@ Bis P2 dient ein temporärer Smoke-Job dem Laufzeitnachweis. Er kopiert Testdate
 
 # Gegen die nach dem Compose-Start laufende Umgebung, mit Python 3
 python3 integration-tests/smoke.py
+python3 integration-tests/job_contract.py
 ```
 
 Die Demo lässt sich einschliesslich ihrer Jenkins-Historie und PostGIS-Daten zurücksetzen. Dieser Befehl entfernt die Volumes des aktuellen Compose-Projekts.

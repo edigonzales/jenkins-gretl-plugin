@@ -3,6 +3,7 @@ FROM maven:3.9.15-eclipse-temurin-21@sha256:d6e32a254897415a445654a3c43c30fbc731
 WORKDIR /src
 COPY pom.xml ./
 COPY src/ src/
+COPY schema/ schema/
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp clean verify
 
 FROM jenkins/jenkins:2.580.3-jdk21@sha256:161ec15b027ea80911256552191034bf2aaede1aa39dd06ca1fef60d9b585be5

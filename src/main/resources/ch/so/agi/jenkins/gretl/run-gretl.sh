@@ -16,7 +16,10 @@ trap remove_container EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# The pipeline supplies task names as separate validated arguments.
+# The trusted pipeline supplies the validated Gradle task as data.
+if [ "$#" -eq 0 ]; then
+    set -- "$GRETL_TASK"
+fi
 container=$(docker create --rm --init --name "$GRETL_CONTAINER" \
     --mount "type=volume,source=$GRETL_WORKSPACE_VOLUME,target=/workspace,volume-subpath=$workspace_subpath" \
     --workdir "/workspace/$GRETL_JOB_PATH" \

@@ -8,6 +8,7 @@ jobs:
       - run: docker compose config --quiet
       - run: docker compose up --build -d
       - run: python3 integration-tests/smoke.py
+      - run: python3 integration-tests/job_contract.py
       - name: Export tested HPI
         run: |
           mkdir -p target

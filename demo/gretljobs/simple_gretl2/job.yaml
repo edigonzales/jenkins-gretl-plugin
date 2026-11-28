@@ -1,0 +1,11 @@
+version: 1
+name: Textdatei mit GRETL 2 komprimieren
+description: Komprimiert eine kleine Textdatei mit dem originalen GRETL 2.
+tags: [Datei]
+nodeLabel: demo-gretl2
+profile: gretl2
+timeoutMinutes: 15
+steps:
+  - name: Textdatei komprimieren
+    task: pack
+artifacts: [build/result.txt.gz]

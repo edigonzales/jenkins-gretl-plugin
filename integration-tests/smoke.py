@@ -21,22 +21,27 @@ from pathlib import Path
 BASE = os.environ.get("GRETL_TEST_URL", "http://localhost:18080/jenkins").rstrip("/")
 LAUNCH = "ch/so/agi/jenkins/gretl/run-gretl.sh"
 USER = "demo-admin"
-HTTP = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+HTTP = {}
 
 
 def request(path, data=None, headers=None, user=USER):
+    target = urlsplit(BASE)
+    if target.scheme != "http" or target.hostname not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError("The demo smoke test accepts only a local Jenkins URL")
     authorization = base64.b64encode(f"{user}:{user}".encode()).decode()
     request = urllib.request.Request(BASE + "/" + path.lstrip("/"), data, {
         "Authorization": "Basic " + authorization,
         **(headers or {}),
     })
-    opener = HTTP if user == USER else urllib.request.build_opener()
+    if user not in HTTP:
+        HTTP[user] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    opener = HTTP[user]
     with opener.open(request, timeout=10) as response:
         return response.read()
 
 
-def get_json(path):
-    return json.loads(request(path))
+def get_json(path, user=USER):
+    return json.loads(request(path, user=user))
 
 
 def until(predicate, description, timeout=120):
@@ -49,18 +54,18 @@ def until(predicate, description, timeout=120):
         except urllib.error.HTTPError as error:
             if error.code not in (404, 503):
                 raise
-        except urllib.error.URLError:
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
             pass
         time.sleep(1)
     raise AssertionError(description)
 
 
-def post(path, data=b"", content_type="application/x-www-form-urlencoded"):
-    crumb = get_json("crumbIssuer/api/json")
+def post(path, data=b"", content_type="application/x-www-form-urlencoded", user=USER):
+    crumb = get_json("crumbIssuer/api/json", user=user)
     return request(path, data, {
         crumb["crumbRequestField"]: crumb["crumb"],
         "Content-Type": content_type,
-    })
+    }, user=user)
 
 
 def create_job(name, version, task, payload, launcher):
@@ -111,9 +116,6 @@ def installed_launcher():
 
 
 def main():
-    target = urlsplit(BASE)
-    if target.scheme != "http" or target.hostname not in ("localhost", "127.0.0.1", "::1"):
-        raise ValueError("The demo smoke test accepts only a local Jenkins URL")
     until(lambda: get_json("api/json"), "Jenkins did not start", timeout=180)
     assert get_json("api/json")["numExecutors"] == 0, "Controller has build executors"
     assert any(

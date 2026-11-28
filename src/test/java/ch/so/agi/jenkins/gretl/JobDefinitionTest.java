@@ -1,0 +1,77 @@
+package ch.so.agi.jenkins.gretl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class JobDefinitionTest {
+    private static final String VALID = """
+            version: 1
+            name: Test
+            description: Kleine Testdefinition.
+            nodeLabel: demo-gretl3
+            profile: demo
+            steps:
+              - name: Kopieren
+                task: :prepare:copy
+            """;
+
+    @Test
+    void readsSchemaFromThePluginResources() throws IOException {
+        var job = read(VALID);
+        assertEquals(":prepare:copy", job.get("steps").get(0).get("task").asText());
+        assertEquals(360, JobDefinition.timeout(job));
+    }
+
+    @Test
+    void rejectsMissingEmptyAndDuplicateLabels() {
+        reject(VALID.replace("nodeLabel: demo-gretl3\n", ""), "nodeLabel");
+        reject(VALID.replace("nodeLabel: demo-gretl3", "nodeLabel: ''"), "nodeLabel");
+        reject(VALID + "nodeLabel: demo-gretl3\n", "nodeLabel");
+    }
+
+    @Test
+    void rejectsUnknownFieldsAndUnsafeTaskOrArtifactNames() {
+        reject(VALID + "dockerArgs: --privileged\n", "dockerArgs");
+        reject(VALID.replace(":prepare:copy", "--init-script"), "task");
+        reject(VALID + "artifacts: [../credentials.xml]\n", "artifacts");
+        reject(VALID + "---\n" + VALID, "job.yaml");
+    }
+
+    @Test
+    void rejectsExplicitTagsAndAliasReferences() {
+        reject(VALID.replace("name: Test", "name: !unknown Test"), "name");
+        reject(VALID.replace("name: Test", "name: *title"), "name");
+    }
+
+    @Test
+    void rejectsDuplicateStepNames() {
+        reject(VALID + "  - name: Kopieren\n    task: another\n", "steps");
+    }
+
+    @Test
+    void requiresAnAdministrativeProfileForTheExactLabel() throws IOException {
+        String image = "sogis/gretl:3@sha256:" + "0".repeat(64);
+        var profiles = List.of(new GretlConfiguration.Profile("demo", "demo-gretl3", image));
+        assertEquals(image, JobDefinition.profile("sample", read(VALID), profiles).getImage());
+        var changed = read(VALID.replace("demo-gretl3", "controller"));
+        var invalid = assertThrows(IllegalArgumentException.class, () -> JobDefinition.profile("sample", changed, profiles));
+        assertTrue(invalid.getMessage().contains("nodeLabel"), invalid.getMessage());
+    }
+
+    private static void reject(String document, String field) {
+        var invalid = assertThrows(IllegalArgumentException.class, () -> read(document));
+        assertTrue(invalid.getMessage().contains("sample") && invalid.getMessage().contains(field), invalid.getMessage());
+    }
+
+    private static JsonNode read(String document) throws IOException {
+        return JobDefinition.read("sample", new ByteArrayInputStream(document.getBytes(StandardCharsets.UTF_8)));
+    }
+}

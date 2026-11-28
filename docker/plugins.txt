@@ -11,11 +11,12 @@ credentials:1521.v1e4763284417
 display-url-api:2.226.vff1391f4a_9c4
 durable-task:686.v80ff80875b_82
 font-awesome-api:7.3.1-1013.v0835a_879ec6d
-git:5.11.0
 git-client:6.7.1
+git:5.11.0
 gson-api:2.15.0-212.v085f60a_8093b_
 instance-identity:203.v15e81a_1b_7a_38
 ionicons-api:94.vcc3065403257
+jackson2-api:2.22.4-449.v4ee9f4ec4123
 jakarta-activation-api:2.1.4-1
 jakarta-mail-api:2.1.5-1
 json-api:20260814-226.v20f9685d642c
@@ -24,6 +25,7 @@ matrix-auth:3.3
 mina-sshd-api-common:2.20.1-199.v8ce76b_c93542
 mina-sshd-api-core:2.20.1-199.v8ce76b_c93542
 nimbus-jose-jwt-api:10.10-12.vd4e6d651b_7f7
+pipeline-stage-step:345.va_96187909426
 plugin-util-api:7.1403.vd380b_c42e90c
 prism-api:1.30.0-830.v51e96b_cd8df4
 scm-api:732.v830c71a_cfed3
