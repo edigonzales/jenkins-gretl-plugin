@@ -38,6 +38,13 @@ npm --prefix integration-tests run test:ui
 
 Die Browserprüfungen der Freigaben verwenden die lokale Compose-Umgebung exklusiv. Im Dateifall starten sie den Controller neu, ersetzen Agent und Workspace und setzen den Lauf auf dem temporären Dienst `gretl3-alt` fort. Der Processing-Test verwendet ein erhaltenes Schema und simuliert in einem separaten Lauf den Verlust seines eigenen synthetischen Schemas. Lass während dieser Prüfungen keine anderen Demo-Jobs laufen. Die Teilprüfung lässt sich mit `npm --prefix integration-tests run test:ui -- reviews.spec.cjs` starten.
 
+Die Integrationsprüfungen laufen seriell gegen dieselbe Demo-Fixture. Exportiere nach der Abnahme das tatsächlich installierte HPI.
+
+```sh
+mkdir -p target
+docker compose cp controller:/var/jenkins_home/plugins/jenkins-gretl.jpi target/jenkins-gretl.hpi
+```
+
 Die Demo lässt sich einschliesslich ihrer Jenkins-Historie und PostGIS-Daten zurücksetzen. Dieser Befehl entfernt die Volumes des aktuellen Compose-Projekts.
 
 ```sh

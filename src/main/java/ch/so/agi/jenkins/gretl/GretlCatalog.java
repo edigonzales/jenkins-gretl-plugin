@@ -150,8 +150,11 @@ final class GretlCatalog {
                 candidate = candidate(path);
             } catch (IOException collision) {
                 // A foreign item with the reserved name determines visibility by its own native ACL.
-                Item occupyingItem = Jenkins.get().getItem(itemName(source.getRemote(), branch, path));
-                return occupyingItem == null ? null : Map.of(
+                Item occupyingItem;
+                try (var ignored = ACL.as2(ACL.SYSTEM2)) {
+                    occupyingItem = Jenkins.get().getItem(itemName(source.getRemote(), branch, path));
+                }
+                return occupyingItem == null || !occupyingItem.hasPermission(Item.READ) ? null : Map.of(
                         "path", path, "error", "Der interne Jenkins-Itemname ist bereits belegt.");
             }
             if (!candidate.hasPermission(Item.READ)) {

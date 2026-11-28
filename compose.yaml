@@ -22,6 +22,7 @@ services:
       JENKINS_OPTS: --prefix=/jenkins
       JAVA_OPTS: -Djenkins.install.runSetupWizard=false
       CASC_JENKINS_CONFIG: /usr/share/jenkins/jenkins.yaml
+      GRETL_DEMO_PORT: ${GRETL_DEMO_PORT:-18080}
       GRETL_DEMO_SHARED_VOLUME: ${COMPOSE_PROJECT_NAME}-shared
     ports:
       - 127.0.0.1:${GRETL_DEMO_PORT:-18080}:8080

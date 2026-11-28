@@ -89,7 +89,7 @@ unclassified:
     declaredResources:
       - name: demo-shared-target
   location:
-    url: http://localhost:18080/jenkins/
+    url: "http://localhost:${GRETL_DEMO_PORT}/jenkins/"
     adminAddress: jenkins@example.invalid
   mailer:
     smtpHost: mailpit

@@ -12,6 +12,8 @@ Vor der Einreihung speichert der Vorgängerlauf eine Zuordnung zum erwarteten Qu
 
 ## Ressourcen und Lebensdauer
 
+Der Linux-Agent verwendet das konfigurierte Jenkins-Label und eine Remoting-Java-Version gemäss [Kompatibilität](COMPATIBILITY.md). Lege sein Remote-Dateisystem unter `/work` an. `GRETL_WORKSPACE_VOLUME` nennt das Docker-Volume, das der Agent unter `/work` eingebunden hat. `GRETL_NETWORK` nennt das administrativ vorgesehene Docker-Netz. Der Agent braucht Zugriff auf den Docker-Daemon und ein für GRETL mit UID 1001 zugängliches Workspace-Volume. Der Launcher bindet nur den Unterpfad der nativen Workspace-Lease ein.
+
 Ein Profil kann `cpus`, `memoryMiB`, `volumes` und `lockResource` festlegen. Die Startdaten fixieren diese Angaben für den Lauf. Volumes werden vorab administrativ auf dem Docker-Daemon bereitgestellt. Der Profilalias `target` bestimmt den Pfad unter `/gretl-volumes/`. Ohne ausdrückliches `readOnly: false` ist der Mount schreibgeschützt. Definiere für gemeinsame externe Schreibziele über alle beteiligten Profile und Branches hinweg dasselbe native Jenkins-Lock. Ein schreibbares Volume braucht dieses Lock.
 
 Jenkins serialisiert Läufe desselben Items und verwaltet Workspace-Leases und Aufbewahrung. Der Aufräumschritt entfernt den Checkout des Laufs. Administrativ benannte Volumes bleiben erhalten. `retainedBuilds` setzt beim Anlegen eines Items oder bei fehlender Item-Regel die native Standardaufbewahrung. Die Demo verwendet 50 Läufe und behält die von Jenkins geschützten Referenzläufe. Die Processing-Schema-Lebensdauer und die Grenzen bei einer verweigerten Bereinigung stehen in der [Architektur](ARCHITECTURE.md#container-und-freigabe).

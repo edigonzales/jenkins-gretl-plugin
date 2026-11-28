@@ -553,25 +553,31 @@ function logViewer(data) {
     }
     const more = response.headers.get("X-More-Data") === "true";
     const position = response.headers.get("X-Text-Size");
-    if (position !== null && /^\d+$/.test(position)) {
-      cursor = Number(position);
-    } else if (more) {
+    const nextCursor = position !== null && /^\d+$/.test(position) ? Number(position) : null;
+    if (nextCursor === null && more) {
       throw new Error("Jenkins hat keine Logposition geliefert.");
     }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
+    let received = text;
+    let trailing = partialLine;
+    let truncated = clipped;
     let next;
     do {
       next = await reader.read();
-      const raw = partialLine + decoder.decode(next.value, {stream: !next.done});
+      const raw = trailing + decoder.decode(next.value, {stream: !next.done});
       const end = next.done && !more ? raw.length : raw.lastIndexOf("\n") + 1;
       const chunk = raw.slice(0, end)
         .replace(/\x1b\[8mha:\/\/\/\/[A-Za-z0-9+/=]+\x1b\[0m/g, "")
         .replace(/\r\n/g, "\n");
-      partialLine = raw.slice(end).slice(-maxText);
-      if (text.length + chunk.length > maxText || raw.length - end > maxText) clipped = true;
-      text = (text + chunk).slice(-maxText);
+      trailing = raw.slice(end).slice(-maxText);
+      if (received.length + chunk.length > maxText || raw.length - end > maxText) truncated = true;
+      received = (received + chunk).slice(-maxText);
     } while (!next.done);
+    cursor = nextCursor ?? cursor;
+    text = received;
+    partialLine = trailing;
+    clipped = truncated;
     notice.classList.remove("gretl-error");
     paint();
     if (more) window.setTimeout(poll, 1000);
@@ -601,10 +607,13 @@ async function showRun() {
   announce("");
   const active = run => ["RUNNING", "QUEUED", "REVIEW"].includes(run.status) || run.followupsPending;
   let displayed = JSON.stringify(data);
+  let refreshError = null;
 
   async function refresh() {
     try {
       const {data: updated} = await read(endpoint);
+      if (refreshError !== null && feedback.textContent === refreshError) announce("");
+      refreshError = null;
       const next = JSON.stringify(updated);
       if (next !== displayed) {
         overview.replaceChildren(runOverview(updated));
@@ -612,6 +621,7 @@ async function showRun() {
       }
       if (active(updated)) window.setTimeout(refresh, 2000);
     } catch (error) {
+      refreshError = error.message;
       announce(error.message, true);
       if (retryable(error)) window.setTimeout(refresh, 3000);
     }

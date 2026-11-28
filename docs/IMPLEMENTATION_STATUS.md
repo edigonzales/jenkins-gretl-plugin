@@ -117,3 +117,44 @@ Der unabhängige Review mit `review-change` und `simplify-change` prüfte Baum `
 - Der Wiederholungstest `automation.target_permissions()` bestätigte am abschliessenden HPI, dass ein historischer interner Fehler nach Löschen des eigens angelegten Zielitems verborgen bleibt. Der aus der Anfangsprüfung hervorgegangene Buildfehler wegen der Jenkins-Initialisierungsreihenfolge wurde vor dem integrierten Test behoben. Die Demo erzeugt die Eingangsdaten für Gzip in einer vorgelagerten Gradle-Task.
 
 P8 belegt AT-12 und AT-13 sowie den fehlenden Erfolgs-Folgestart bei Processing-Verlust aus AT-10. Die zusammenhängende Neuinstallation und Gesamtabnahme folgen in P9.
+
+## P9 – Integrierte Abnahme
+
+Die Abnahme begann mit einem frischen Worktree von `879bf52d9671304f1f6615e9abe033e71162b34b`. Der unabhängige Review mit `review-change` und `simplify-change` verglich die korrigierte Spezifikation, die nativen Einstiege, die Prüfwege und die Betriebsdokumentation. Auf den frühen Smoke-Lauf folgte eine erneute Installation mit den P9-Korrekturen im Prüfbaum `1531a61919eed294646265923263bc986937d0b2`. Docker Compose entfernte jeweils nur die Volumes und Dienste des synthetischen Projekts `jenkins-gretl-demo`.
+
+Der Logabruf übernimmt Text und Offset nach vollständig gelesener Antwort. Ein reproduzierter Teilabbruch wiederholt den ursprünglichen Cursor. Berechtigungen eines fremden Jenkins-Items mit reserviertem Namen begrenzen nur seinen Katalogeintrag. Der Nachreview des Prüfbaums bestätigte beide Änderungen anhand des Produktcodes und gezielter Tests. Der CI-Workflow führt alle Python- und Chromiumnachweise vor dem Export durch. Die Betriebsanleitung beschreibt Agent-Workspace, Docker-Netz und den extern erreichbaren Processing-Dienst.
+
+`./mvnw -B -ntp clean verify` bestand lokal. Der Smoke-Test des erneut gebauten und installierten HPI bestätigte null Controller-Executors, getrennte Agents, echtes GRETL 2 und 3, Eingabeübergabe, UID 1001, Artefaktbytes und den Abbruch des zugeordneten Containers.
+
+Das aus dem Controller exportierte `target/jenkins-gretl.hpi` ist 2'108'229 Bytes gross. SHA-256 `31f61bba69d3c04e7deae0305d577e3062fbf2e1292e97f6f705b5986b7fdb36`. Das HPI und die installierte Plugin-Datei stimmen byteweise überein. Das Archiv wurde geöffnet, und Schema, Pipeline, Launcher, JavaScript sowie CSS wurden byteweise mit den Repository-Dateien verglichen. Das Manifest nennt `jenkins-gretl`, `1.0-SNAPSHOT` und Jenkins `2.580.3`.
+
+Die acht Python-Integrationsskripte aus dem [README](../README.md) und alle 15 Playwright-Tests liefen vollständig am installierten HPI. Das Chromium-Laufdetail injizierte zuerst HTTP 503 und danach einen Abbruch mitten in einem echten progressiven Logstream. Es prüfte denselben Wiederholungs-Offset und verglich die sichtbare Ausgabe bis `Finished: SUCCESS` mit dem vollständigen Jenkins-Log. Die Screenshots für Logsuche und schmale Ansicht mit 200 Prozent Textgrösse wurden visuell geprüft. Maven meldete 14 bestandene Prüfungen und eine übersprungene Annahme im standardmässig injizierten Properties-Test. Die fünf Skills, alle 13 Demo-Verträge, der CI-Workflow, relative Markdown-Verweise und JavaScript-, Python- und Shell-Syntax wurden geprüft.
+
+Mit `GRETL_DEMO_PORT=18081` waren Jenkins-Basis-URL, Katalog und Assets unter `/jenkins/` erreichbar. Nach der Rückkehr auf Port 18080 waren beide regulären Agents online und das installierte HPI weiterhin bytegleich mit dem Export.
+
+### Abnahmematrix
+
+| ID | Nachweis am finalen HPI |
+| --- | --- |
+| AT-01 | Frischer Worktree, `docker compose up --build -d`, frische Demo-Volumes, aktives HPI, null Controller-Executors und separate Online-Agents. `smoke.py` |
+| AT-02 | Original-GRETL 2 und 3 mit fachlichen Gzip-Artefakten, tatsächlicher Dateiübergabe und UID 1001. `smoke.py`, `job_contract.py` |
+| AT-03 | Realer neuer Job ausschliesslich im Feature-Branch, ohne Main-Merge oder Seed, und lesbare Historie nach Branchlöschung. `branch_catalog.py` |
+| AT-04 | Branch-Push nach Formular, in der Queue und während der Freigabe. Der Lauf verarbeitet alte Definition, Daten und Image und liefert im Dateifall das ursprüngliche Ergebnis auf dem Ersatzagent. `branch_catalog.py`, `reviews.spec.cjs` |
+| AT-05 | Fehlendes, leeres und administrativ gesperrtes Label abgewiesen. Ein zulässiger offline gesetzter Agent lässt den Lauf warten. `job_contract.py` |
+| AT-06 | Fachliche Werte aller Typen, Defaults, Sonderzeichen, Uploadbytes, Originalname, Validierung und Uploadbereinigung. `parameters.py`, `navigation.spec.cjs` |
+| AT-07 | Jobs, Start, Ausführungen, Laufdetail und Freigabe im Laufdetail mit realen Daten und getrennten Zuständen. `navigation.spec.cjs`, `reviews.spec.cjs` |
+| AT-08 | Native Fehlschläge, Artefakte, Logsuche und -download, inkrementeller Retry ohne Lücke, Start und Abbruch mit Container- und Workspace-Bereinigung. `smoke.py`, `run_details.py`, `navigation.spec.cjs` |
+| AT-09 | Geschlossener Browser, Neustart mit derselben Plugin-Datei, Entfernung des ursprünglichen Agent-Workspace und erfolgreicher Dateilauf auf `gretl3-alt` mit derselben Run-ID. `reviews.spec.cjs` |
+| AT-10 | Erhaltener PostGIS-Zwischenstand nach Controller-Neustart, freier Executor, fachliches Ergebnis, kontrollierter Fehler nach Schema- oder Tabellenverlust und Ausbleiben der Publikation und des Erfolgs-Folgelaufs. Aufräumen bei Erfolg, Abbruch und Fristablauf sowie Schutz externer Abhängigkeiten. `reviews.spec.cjs`, `automation.py` |
+| AT-11 | Zweite Prüfrunde, veraltete Input-IDs, Doppelklick, Ablehnung, Zeitstempel und Kommentar sowie Freigabefrist. `reviews.spec.cjs` |
+| AT-12 | Nativer Folgelauf mit alter Revision und expliziten Werten, Zielrechte, ungültiges oder fehlendes Ziel, Zyklus, eigene Laufresultate und dieselbe Zuordnung nach Neustart mit `PENDING` und wiederholtem Auslösen. `automation.py` |
+| AT-13 | Zwei echte Timer-Ereignisse, Branch-/Profilgrenzen, tatsächliche Docker-Limits, benanntes Volume, gemeinsamer Lock trotz zweitem freiem Agent und native Aufbewahrung. `automation.py`, `resources.py` |
+| AT-14 | GUI und direkte Endpunkte mit verschiedenen Identitäten für Lesen, Start, Queue, Abbruch, Freigabe, Logs und Artefakte. Fremde Namenskollision mit ausschliesslichem Job/Discover und historischer Ziel-ACL geprüft. `branch_catalog.py`, `run_details.py`, `automation.py`, `navigation.spec.cjs`, `reviews.spec.cjs` |
+| AT-15 | Lokale Fonts, dokumentierte Tokens, Tastaturfokus, 480 px Breite, 200 Prozent Textgrösse, Jenkins-Kontextpfad und fremde Seite ohne Plugin-CSS. `navigation.spec.cjs` |
+| AT-16 | Alle 13 geforderten Demos besitzen `job.yaml` und `build.gradle`. Die Integrationsskripte und Chromium-Prüfungen führten sie aus. Im Demo-Verzeichnis liegt kein individuelles Jenkinsfile. |
+| AT-17 | AGENTS.md, fünf validierte Skills, Schema, tatsächliche README-Befehle, lokale Markdown-Verweise und aktualisierter CI-Workflow geprüft. |
+| AT-18 | Export aus installiertem Controller bytegleich mit dem geprüften HPI. Paketressourcen, Manifest und SHA-256 geprüft. |
+
+Alle lokalen Nachweise AT-01–AT-18 sind erbracht. Der geprüfte Aufbau läuft auf Linux arm64 mit Docker 29.8.2 und Compose 5.5.1. Jenkins 2.580.3 und die Agenten verwendeten Temurin 21.0.13.1. Die Original-Images verwendeten die in [Kompatibilität](COMPATIBILITY.md) dokumentierten GRETL-, Java- und Gradle-Versionen. Die Abnahme lief lokal. Der aktualisierte Workflow wurde per YAML und gegen dieselben ausgeführten Befehle geprüft. Ein GitHub-Runner-Lauf und eine physische amd64-Ausführung bleiben offen.
+
+Der Red-Hat-Bestand bleibt gesondert offen. Eine erneute Manifestanfrage für den bezeichneten Controller lieferte HTTP 401 mit verpflichtender Registry-Anmeldung. Die tatsächlichen Bestandsversionen und die dortige Aktivierung des HPI bleiben unverifiziert. [Bestandskompatibilität](COMPATIBILITY.md#bestehender-jenkins)

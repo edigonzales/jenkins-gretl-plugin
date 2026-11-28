@@ -93,6 +93,42 @@ test("Jobkatalog, Start und Ausführungen unter einem Kontextpfad", async ({page
       if (++logRequests === 1) return route.fulfill({status: 503, body: "temporarily unavailable"});
       return route.continue();
     });
+    await page.addInitScript(() => {
+      const nativeFetch = window.fetch.bind(window);
+      const responses = [];
+      window.gretlTestLogResponses = responses;
+      let interrupted = false;
+      window.fetch = async (...args) => {
+        const response = await nativeFetch(...args);
+        if (!response.ok || !response.body || !response.url) return response;
+        const url = new URL(response.url);
+        if (!url.pathname.endsWith("/logText/progressiveText")) return response;
+        const entry = {start: Number(url.searchParams.get("start")), end: Number(response.headers.get("X-Text-Size"))};
+        responses.push(entry);
+        if (interrupted || entry.end <= entry.start) return response;
+
+        const getReader = response.body.getReader.bind(response.body);
+        response.body.getReader = () => {
+          const reader = getReader();
+          const read = reader.read.bind(reader);
+          reader.read = async () => {
+            if (entry.bytes) {
+              interrupted = true;
+              entry.interrupted = true;
+              void reader.cancel().catch(() => {});
+              throw new TypeError("Synthetischer Abbruch nach einem nativen Log-Teilchunk");
+            }
+            const chunk = await read();
+            if (chunk.done || chunk.value.length < 2) return chunk;
+            const prefix = chunk.value.slice(0, Math.floor(chunk.value.length / 2));
+            entry.bytes = prefix.length;
+            return {value: prefix, done: false};
+          };
+          return reader;
+        };
+        return response;
+      };
+    });
     await page.goto(detail.href, {waitUntil: "domcontentloaded"});
     await expect(page.getByRole("heading", {name: "Textdatei im Feature-Branch komprimieren #" + number})).toBeVisible();
     await expect(page.locator(".gretl-run-summary .gretl-status")).toHaveText("Wartet", {timeout: 15_000});
@@ -105,8 +141,15 @@ test("Jobkatalog, Start und Ausführungen unter einem Kontextpfad", async ({page
   await expect(page.getByRole("heading", {name: "Ablauf", exact: true})).toBeVisible();
   await expect(page.getByRole("heading", {name: "Ergebnisse", exact: true})).toBeVisible();
   await expect(page.getByRole("link", {name: /result\.txt\.gz/})).toBeVisible();
-  await expect(page.getByLabel("Logausgabe")).toContainText("BUILD SUCCESSFUL");
-  await expect(page.getByLabel("Logausgabe")).not.toContainText("ha:////");
+  await expect.poll(() => page.evaluate(() => window.gretlTestLogResponses.some((entry, index, responses) =>
+    entry.interrupted && entry.bytes > 0 && entry.end > entry.start && responses[index + 1]?.start === entry.start
+  )), {timeout: 15_000}).toBe(true);
+  const completeLog = await page.request.get(runURL + "consoleText");
+  expect(completeLog.ok()).toBe(true);
+  const consoleText = (await completeLog.text()).replace(/\r\n/g, "\n");
+  expect(consoleText).toContain("BUILD SUCCESSFUL");
+  expect(consoleText).toContain("Finished: SUCCESS");
+  await expect.poll(() => page.getByLabel("Logausgabe").textContent(), {timeout: 15_000}).toBe(consoleText);
   await page.getByRole("searchbox", {name: "Suche im geladenen Log"}).fill("BUILD SUCCESSFUL");
   await expect(page.locator(".gretl-log mark")).toHaveText("BUILD SUCCESSFUL");
   await expect(page.getByRole("link", {name: "Vollständiges Log herunterladen"})).toHaveAttribute("href", runURL + "consoleText");

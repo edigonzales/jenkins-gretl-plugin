@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Revision binding and native history on the installed GRETL plugin."""
+"""Revision binding, native history and catalog permissions on the installed plugin."""
 
+import json
 from urllib.parse import urlencode
+from uuid import uuid4
 
+from automation import admin_script, native_item
 from job_contract import ROOT, expect_http, fixture_commit, form, git_fixture, submit, verify_artifact
-from smoke import command, get_json, until
+from smoke import command, get_json, post, until
 
 BRANCH = "feature/branch-only"
 REF = "refs/heads/" + BRANCH
@@ -12,6 +15,49 @@ REF = "refs/heads/" + BRANCH
 
 def catalog(branch, user="demo-starter"):
     return get_json("gretl/catalog?" + urlencode({"branch": branch}), user=user)["data"]
+
+
+def discover_only_collision():
+    job = "collision_" + uuid4().hex[:10]
+    name = native_item(job, branch=BRANCH)
+    admin_script(f"""
+        import hudson.model.FreeStyleProject
+        import hudson.model.Item
+        import hudson.model.User
+        import hudson.security.AuthorizationMatrixProperty
+        import jenkins.model.Jenkins
+        import org.jenkinsci.plugins.matrixauth.AuthorizationType
+        import org.jenkinsci.plugins.matrixauth.PermissionEntry
+        import org.jenkinsci.plugins.matrixauth.inheritance.NonInheritingStrategy
+
+        def jenkins = Jenkins.get()
+        def name = {json.dumps(name)}
+        assert jenkins.getItem(name) == null
+        def item = jenkins.createProject(FreeStyleProject, name)
+        try {{
+            def entry = new PermissionEntry(AuthorizationType.USER, 'demo-reader')
+            item.addProperty(new AuthorizationMatrixProperty([(Item.DISCOVER): [entry] as Set],
+                new NonInheritingStrategy()))
+            def reader = User.getById('demo-reader', false).impersonate2()
+            assert item.getACL().hasPermission2(reader, Item.DISCOVER)
+            assert !item.getACL().hasPermission2(reader, Item.READ)
+        }} catch (Throwable failure) {{
+            item.delete()
+            throw failure
+        }}
+    """)
+    try:
+        original, updated = fixture_commit(REF, [f"cp -R branch_only {job}"])
+        try:
+            reader_jobs = {entry["path"] for entry in catalog(BRANCH, user="demo-reader")["jobs"]}
+            assert "branch_only" in reader_jobs and job not in reader_jobs, reader_jobs
+            admin_jobs = {entry["path"]: entry for entry in catalog(BRANCH, user="demo-admin")["jobs"]}
+            assert "bereits belegt" in admin_jobs[job]["error"], admin_jobs[job]
+        finally:
+            git_fixture("update-ref", REF, original, updated)
+    finally:
+        post(f"job/{name}/doDelete")
+    print("A foreign native item with only Job/Discover is hidden without blocking the catalog")
 
 
 def main():
@@ -23,6 +69,7 @@ def main():
     assert "profile" in feature["simple_gretl2"]["error"]
     expect_http(404, "nicht freigegeben", lambda: catalog("secret"))
     expect_http(400, "profile", lambda: form("simple_gretl2", branch=BRANCH))
+    discover_only_collision()
 
     context = form("branch_only", branch=BRANCH)
     token = context["token"]
