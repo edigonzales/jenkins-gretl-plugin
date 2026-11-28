@@ -16,8 +16,10 @@ jenkins:
           password: demo-reader
         - id: demo-limited
           password: demo-limited
+        - id: demo-automation
+          password: demo-automation
   authorizationStrategy:
-    globalMatrix:
+    projectMatrix:
       entries:
         - user:
             name: demo-admin
@@ -44,6 +46,12 @@ jenkins:
             name: demo-limited
             permissions:
               - Overall/Read
+        - user:
+            name: demo-automation
+            permissions:
+              - Overall/Read
+              - Job/Read
+              - Job/Build
   nodes:
     - permanent:
         name: gretl2
@@ -76,11 +84,23 @@ credentials:
               username: demo
               password: demo
 unclassified:
+  lockableResourcesManager:
+    allowEphemeralResources: false
+    declaredResources:
+      - name: demo-shared-target
   location:
     url: http://localhost:18080/jenkins/
+    adminAddress: jenkins@example.invalid
+  mailer:
+    smtpHost: mailpit
+    smtpPort: "1025"
   gretl:
     sourceUrl: git://git-fixture/gretljobs.git
     branches: [main, feature/branch-only]
+    automationUser: demo-automation
+    scheduleBranches: [main]
+    scheduleProfiles: [gretl3-shared]
+    retainedBuilds: 50
     profiles:
       - name: gretl2
         branches: [main]
@@ -96,3 +116,15 @@ unclassified:
         image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
         databaseUrl: jdbc:postgresql://postgis:5432/processing
         databaseCredentialsId: demo-processing
+      - name: gretl3-shared
+        branches: [main, feature/branch-only]
+        nodeLabel: demo-gretl3
+        image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
+        cpus: 1
+        memoryMiB: 768
+        lockResource: demo-shared-target
+        notificationTo: demo@example.invalid
+        volumes:
+          - name: ${GRETL_DEMO_SHARED_VOLUME}
+            target: shared
+            readOnly: false

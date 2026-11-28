@@ -6,7 +6,6 @@ import hudson.Extension;
 import hudson.model.Cause;
 import hudson.model.CauseAction;
 import hudson.model.Item;
-import hudson.model.Queue;
 import hudson.model.RootAction;
 import hudson.util.HttpResponses;
 import java.io.IOException;
@@ -19,7 +18,6 @@ import jenkins.model.Jenkins;
 import jenkins.security.HMACConfidentialKey;
 import org.kohsuke.stapler.HttpResponse;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
-import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
@@ -185,6 +183,7 @@ public final class Gretl implements RootAction {
                 return revisionUnavailable();
             }
             var profile = snapshot.profile(form.job(), definition, config);
+            GretlAutomation.checkAcyclic(snapshot, form.job(), definition);
             var inputs = JobInputs.bind(form.job(), definition, submission);
             boolean retained = false;
             try {
@@ -198,7 +197,7 @@ public final class Gretl implements RootAction {
                         GretlFlow.pluginVersion(), form.id(), inputs);
                 synchronized (nativeJob) {
                     var queue = Jenkins.get().getQueue();
-                    long previous = previousQueueId(queue, nativeJob, form);
+                    long previous = GretlBuild.findQueueId(nativeJob, form.id(), (form.expires() - 1800) * 1000L);
                     if (previous != -1) {
                         return accepted(previous, nativeJob, form.revision());
                     }
@@ -238,30 +237,6 @@ public final class Gretl implements RootAction {
         return HttpResponses.okJSON(Map.of("queueId", queueId, "item", job.getName(), "revision", revision));
     }
 
-    private static long previousQueueId(Queue queue, WorkflowJob job, Form form) {
-        for (Queue.Item item : queue.getItems(job)) {
-            if (form.matches(item.getAction(GretlBuild.class))) {
-                return item.getId();
-            }
-        }
-        for (Queue.LeftItem item : queue.getLeftItems()) {
-            if (item.task == job && form.matches(item.getAction(GretlBuild.class))) {
-                return item.getId();
-            }
-        }
-        long issuedAt = (form.expires() - 1800) * 1000L;
-        for (WorkflowRun run : job.getBuilds()) {
-            if (run.getTimeInMillis() < issuedAt) {
-                break;
-            }
-            var build = run.getAction(GretlBuild.class);
-            if (form.matches(build)) {
-                return build.initialQueueId(run);
-            }
-        }
-        return -1;
-    }
-
     private static HttpResponse unconfigured() {
         return HttpResponses.errorWithoutStack(503, "Die Administration muss zuerst eine Git-Quelle konfigurieren.");
     }
@@ -279,9 +254,6 @@ public final class Gretl implements RootAction {
     }
 
     private record Form(String source, String branch, String job, String revision, String user, long expires, String id) {
-        boolean matches(GretlBuild build) {
-            return build != null && id.equals(build.getFormId());
-        }
         String sign() throws IOException {
             String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(JSON.writeValueAsBytes(this));
             return payload + "." + FORM_KEY.mac(payload);

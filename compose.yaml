@@ -22,6 +22,7 @@ services:
       JENKINS_OPTS: --prefix=/jenkins
       JAVA_OPTS: -Djenkins.install.runSetupWizard=false
       CASC_JENKINS_CONFIG: /usr/share/jenkins/jenkins.yaml
+      GRETL_DEMO_SHARED_VOLUME: ${COMPOSE_PROJECT_NAME}-shared
     ports:
       - 127.0.0.1:${GRETL_DEMO_PORT:-18080}:8080
     volumes:
@@ -51,6 +52,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - work3:/work
+      - shared:/demo-shared:ro
       - secret3:/run/agent-secret:ro
   gretl3-alt:
     <<: *agent
@@ -63,11 +65,16 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - work3alt:/work
+      - shared:/demo-shared:ro
       - secret3alt:/run/agent-secret:ro
   git-fixture:
     build:
       context: .
       dockerfile: docker/git-fixture.Dockerfile
+  mailpit:
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    ports:
+      - 127.0.0.1:${GRETL_DEMO_MAIL_PORT:-18025}:8025
   postgis:
     image: sogis/postgis:16-3.4@sha256:92fca8268c7839809f7387a0beddbc53d8b451f7b5338c7f7b6274d523935d6c
     environment:
@@ -96,4 +103,6 @@ volumes:
     name: ${COMPOSE_PROJECT_NAME}-gretl3-work
   work3alt:
     name: ${COMPOSE_PROJECT_NAME}-gretl3-alt-work
+  shared:
+    name: ${COMPOSE_PROJECT_NAME}-shared
   processing:

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import hudson.model.Item;
 import hudson.model.TaskListener;
 import hudson.model.labels.LabelAtom;
+import hudson.tasks.LogRotator;
 import hudson.plugins.git.extensions.impl.CloneOption;
 import hudson.security.ACL;
 import java.io.IOException;
@@ -28,6 +29,7 @@ import jenkins.scm.api.SCMFileSystem;
 import jenkins.scm.api.SCMHeadObserver;
 import org.apache.commons.codec.binary.Base32;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
+import org.jenkinsci.plugins.workflow.job.properties.DisableConcurrentBuildsJobProperty;
 
 final class GretlCatalog {
     private static final Base32 ITEM_ID = new Base32();
@@ -98,9 +100,7 @@ final class GretlCatalog {
         }
 
         WorkflowJob candidate(String path) throws IOException {
-            String name = itemName(source.getRemote(), branch, path);
-            WorkflowJob existing = lookup(name);
-            return existing == null ? new WorkflowJob(Jenkins.get(), name) : existing;
+            return GretlCatalog.candidate(itemName(source.getRemote(), branch, path));
         }
 
         GretlConfiguration.Profile profile(String path, JsonNode definition, GretlConfiguration config) {
@@ -113,12 +113,23 @@ final class GretlCatalog {
 
         List<Map<String, Object>> catalog(GretlConfiguration config) throws IOException, InterruptedException {
             var entries = new ArrayList<Map<String, Object>>();
-            visit(files.getRoot(), config, entries);
+            for (String path : paths()) {
+                var entry = entry(path, config);
+                if (entry != null) {
+                    entries.add(entry);
+                }
+            }
             entries.sort(Comparator.comparing(entry -> (String) entry.get("path")));
             return entries;
         }
 
-        private void visit(SCMFile directory, GretlConfiguration config, List<Map<String, Object>> entries)
+        List<String> paths() throws IOException, InterruptedException {
+            var paths = new ArrayList<String>();
+            collectPaths(files.getRoot(), paths);
+            return paths;
+        }
+
+        private void collectPaths(SCMFile directory, List<String> paths)
                 throws IOException, InterruptedException {
             for (SCMFile child : directory.children()) {
                 String path = child.getPath();
@@ -126,12 +137,9 @@ final class GretlCatalog {
                     continue;
                 }
                 if (child.child("job.yaml").isFile()) {
-                    Map<String, Object> entry = entry(path, config);
-                    if (entry != null) {
-                        entries.add(entry);
-                    }
+                    paths.add(path);
                 }
-                visit(child, config, entries);
+                collectPaths(child, paths);
             }
         }
 
@@ -179,7 +187,7 @@ final class GretlCatalog {
 
     }
 
-    private static WorkflowJob lookup(String name) throws IOException {
+    static WorkflowJob managedItem(String name) throws IOException {
         try (var ignored = ACL.as2(ACL.SYSTEM2)) {
             var existing = Jenkins.get().getItem(name);
             if (existing instanceof WorkflowJob managed && managed.getDefinition() instanceof GretlFlow) {
@@ -192,14 +200,25 @@ final class GretlCatalog {
         }
     }
 
+    static WorkflowJob candidate(String name) throws IOException {
+        WorkflowJob existing = managedItem(name);
+        return existing == null ? new WorkflowJob(Jenkins.get(), name) : existing;
+    }
+
     static synchronized WorkflowJob provision(String name) throws IOException {
-        WorkflowJob existing = lookup(name);
-        if (existing != null) {
-            return existing;
-        }
+        WorkflowJob existing = managedItem(name);
         try (var ignored = ACL.as2(ACL.SYSTEM2)) {
-            WorkflowJob item = Jenkins.get().createProject(WorkflowJob.class, name);
-            item.setDefinition(new GretlFlow());
+            WorkflowJob item = existing;
+            if (item == null) {
+                item = Jenkins.get().createProject(WorkflowJob.class, name);
+                item.setDefinition(new GretlFlow());
+            }
+            if (item.getBuildDiscarder() == null) {
+                item.setBuildDiscarder(new LogRotator(-1, GretlConfiguration.get().getRetainedBuilds(), -1, -1));
+            }
+            if (item.getProperty(DisableConcurrentBuildsJobProperty.class) == null) {
+                item.addProperty(new DisableConcurrentBuildsJobProperty());
+            }
             return item;
         }
     }

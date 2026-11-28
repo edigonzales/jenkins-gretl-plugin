@@ -1,0 +1,18 @@
+import ch.so.agi.gretl.tasks.Gzip
+
+apply plugin: 'ch.so.agi.gretl'
+
+def payload = file('build/downstream.txt')
+task prepareOutput {
+    outputs.file payload
+    doLast {
+        payload.parentFile.mkdirs()
+        payload.setText("message=${project.property('automationMessage')}\ncount=${project.property('executionCount')}\n", 'UTF-8')
+    }
+}
+
+task pack(type: Gzip) {
+    dependsOn 'prepareOutput'
+    dataFile = payload
+    gzipFile = file('build/result.txt.gz')
+}

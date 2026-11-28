@@ -80,6 +80,7 @@ final class JobDefinition {
             checkStepNames(path, "steps.review.repeat", step.path("review").path("repeat"));
         }
         JobInputs.checkSchema(path, definition);
+        GretlAutomation.validate(path, definition);
         return definition;
     }
 

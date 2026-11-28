@@ -1,0 +1,23 @@
+version: 1
+name: Vorgänger mit Folgestart
+description: Komprimiert eine Eingabe und übergibt sie bei Erfolg an einen eigenen Folgelauf.
+tags: [Automation]
+nodeLabel: demo-gretl3
+profile: gretl3
+timeoutMinutes: 10
+parameters:
+  - id: sourceValue
+    label: Meldung
+    type: text
+    property: sourceValue
+    required: true
+    default: GreTL-Demo
+steps:
+  - name: Meldung vorbereiten
+    task: pack
+artifacts: [build/result.txt.gz]
+onSuccess:
+  - job: downstream
+    parameters:
+      message: {from: sourceValue}
+      count: {value: 2}

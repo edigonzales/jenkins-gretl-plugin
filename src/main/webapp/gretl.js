@@ -458,6 +458,30 @@ function runOverview(data) {
   overview.append(runSection("Ergebnisse", files.children.length
     ? files : element("p", "Es sind keine Ergebnisdateien verfügbar.")));
   if (data.approval) overview.append(runSection("Freigabe", reviewForm(data.approval)));
+  if (data.upstream) {
+    overview.append(runSection("Vorgängerlauf",
+      link(`Lauf #${data.upstream.number} öffnen`, viewURL("run", {
+        item: data.upstream.item, number: data.upstream.number,
+      }))));
+  }
+  if (data.followups?.length) {
+    const list = element("ul", "", "gretl-files");
+    for (const followup of data.followups) {
+      const row = element("li");
+      if (followup.number !== undefined) {
+        row.append(link(`${followup.job} #${followup.number}`,
+          viewURL("run", {item: followup.item, number: followup.number})));
+      } else {
+        row.append(element("strong", followup.job));
+        if (followup.queueUrl) {
+          row.append(" ", link("Ausführungen öffnen", viewURL("executions", {queued: followup.queueId})));
+        }
+      }
+      row.append(element("p", followup.message, "gretl-hint"));
+      list.append(row);
+    }
+    overview.append(runSection("Folgeläufe", list));
+  }
   if (data.parameters.length) {
     const values = metadata(data.parameters.map(parameter => [parameter.label, parameter.value]));
     values.classList.add("gretl-values");
@@ -575,7 +599,7 @@ async function showRun() {
   document.getElementById("gretl-title").textContent = `${data.name} #${data.number}`;
   content.replaceChildren(overview, logViewer(data), technicalDetails(data));
   announce("");
-  const active = status => ["RUNNING", "QUEUED", "REVIEW"].includes(status);
+  const active = run => ["RUNNING", "QUEUED", "REVIEW"].includes(run.status) || run.followupsPending;
   let displayed = JSON.stringify(data);
 
   async function refresh() {
@@ -586,14 +610,14 @@ async function showRun() {
         overview.replaceChildren(runOverview(updated));
         displayed = next;
       }
-      if (active(updated.status)) window.setTimeout(refresh, 2000);
+      if (active(updated)) window.setTimeout(refresh, 2000);
     } catch (error) {
       announce(error.message, true);
       if (retryable(error)) window.setTimeout(refresh, 3000);
     }
   }
 
-  if (active(data.status)) window.setTimeout(refresh, 2000);
+  if (active(data)) window.setTimeout(refresh, 2000);
 }
 
 const views = {jobs: showJobs, executions: showExecutions, start: showStart, run: showRun};

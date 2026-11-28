@@ -9,3 +9,8 @@ steps:
   - name: Fehlende Datei komprimieren
     task: pack
 artifacts: [build/result.txt.gz]
+onSuccess:
+  - job: downstream
+    parameters:
+      message: {value: Dieser Folgelauf darf bei Fehler nicht starten}
+      count: {value: 2}

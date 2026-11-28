@@ -1,0 +1,21 @@
+import ch.so.agi.gretl.tasks.Gzip
+
+apply plugin: 'ch.so.agi.gretl'
+
+def payload = file('build/scheduled.txt')
+tasks.register('prepareOutput') {
+    outputs.file payload
+    doLast {
+        def shared = file('/gretl-volumes/shared')
+        def input = new File(shared, 'input.txt').getText('UTF-8')
+        new File(shared, 'last.txt').setText(input + project.property('automationMessage') + '\n', 'UTF-8')
+        payload.parentFile.mkdirs()
+        payload.setText("message=${project.property('automationMessage')}\n", 'UTF-8')
+    }
+}
+
+tasks.register('pack', Gzip) {
+    dependsOn 'prepareOutput'
+    dataFile = payload
+    gzipFile = file('build/result.txt.gz')
+}

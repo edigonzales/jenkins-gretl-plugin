@@ -122,6 +122,31 @@ class JobDefinitionTest {
                 """, "parameters.other");
     }
 
+    @Test
+    void validatesCronValuesAndNamedInputMappings() throws IOException {
+        var automation = """
+                parameters:
+                  - id: sourceValue
+                    label: Meldung
+                    type: text
+                    property: sourceValue
+                    required: true
+                schedule:
+                  cron: 'H 3 * * *'
+                  parameters: {sourceValue: Beispiel}
+                onSuccess:
+                  - job: downstream
+                    parameters:
+                      message: {from: sourceValue}
+                      count: {value: 2}
+                """;
+        assertEquals("downstream", read(VALID + automation).at("/onSuccess/0/job").asText());
+        reject(VALID + automation.replace("H 3 * * *", "81 3 * * *"), "schedule.cron");
+        reject(VALID + automation.replace("{sourceValue: Beispiel}", "{unknown: Beispiel}"), "parameters.sourceValue");
+        reject(VALID + automation.replace("from: sourceValue", "from: unknown"), "onSuccess.parameters.message");
+        reject(VALID + automation + "  - job: downstream\n", "onSuccess");
+    }
+
     private static void reject(String document, String field) {
         var invalid = assertThrows(IllegalArgumentException.class, () -> read(document));
         assertTrue(invalid.getMessage().contains("sample") && invalid.getMessage().contains(field), invalid.getMessage());

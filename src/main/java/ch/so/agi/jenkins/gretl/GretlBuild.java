@@ -19,9 +19,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import jenkins.agents.ControllerToAgentFileCallable;
 import jenkins.plugins.git.GitSCMSource;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
+import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 
 public final class GretlBuild extends InvisibleAction implements Queue.QueueAction, Serializable {
     @Serial
@@ -36,6 +38,9 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
     private final String nodeLabel;
     private final String databaseUrl;
     private final String databaseCredentialsId;
+    private final String lockResource;
+    private final String notificationTo;
+    private final List<String> resourceEnvironment;
     private final String pluginVersion;
     private final int timeoutMinutes;
     private final Map<String, Object> definition;
@@ -65,6 +70,15 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
         this.nodeLabel = profile.getNodeLabel();
         this.databaseUrl = profile.getDatabaseUrl();
         this.databaseCredentialsId = profile.getDatabaseCredentialsId();
+        this.lockResource = profile.getLockResource();
+        this.notificationTo = profile.getNotificationTo();
+        var mounts = profile.getVolumes().stream().map(volume ->
+                "type=volume,source=" + volume.getName() + ",target=/gretl-volumes/" + volume.getTarget()
+                        + ",volume-nocopy" + (volume.getReadOnly() ? ",readonly" : "")).toList();
+        this.resourceEnvironment = new ArrayList<>(List.of(
+                "GRETL_CPUS=" + Objects.toString(profile.getCpus(), ""),
+                "GRETL_MEMORY_MIB=" + Objects.toString(profile.getMemoryMiB(), ""),
+                "GRETL_VOLUME_MOUNTS=" + String.join(" ", mounts)));
         this.pluginVersion = pluginVersion;
         this.timeoutMinutes = JobDefinition.timeout(definition);
         this.definition = JobDefinition.snapshot(definition);
@@ -94,6 +108,34 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
     long initialQueueId(WorkflowRun run) {
         // A resumed WorkflowRun can receive a new native queue ID after a controller restart.
         return initialQueueId > 0 ? initialQueueId : run.getQueueId();
+    }
+
+    static long findQueueId(WorkflowJob job, String startId, long earliest) {
+        var queue = Queue.getInstance();
+        for (Queue.Item item : queue.getItems(job)) {
+            if (matches(item.getAction(GretlBuild.class), startId)) {
+                return item.getId();
+            }
+        }
+        for (Queue.LeftItem item : queue.getLeftItems()) {
+            if (item.task == job && matches(item.getAction(GretlBuild.class), startId)) {
+                return item.getId();
+            }
+        }
+        for (WorkflowRun run : job.getBuilds()) {
+            if (run.getTimeInMillis() < earliest) {
+                break;
+            }
+            var build = run.getAction(GretlBuild.class);
+            if (matches(build, startId)) {
+                return build.initialQueueId(run);
+            }
+        }
+        return -1;
+    }
+
+    static boolean matches(GretlBuild build, String startId) {
+        return build != null && startId.equals(build.formId);
     }
 
     public Map<String, String> getValues() {
@@ -196,6 +238,10 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
         return GretlCatalog.checkout(sourceUrl, sourceCredentialsId, branch, revision);
     }
 
+    String getSourceUrl() {
+        return sourceUrl;
+    }
+
     public String getBranch() {
         return branch;
     }
@@ -226,6 +272,18 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
 
     public String getDatabaseCredentialsId() {
         return databaseCredentialsId;
+    }
+
+    public String getLockResource() {
+        return lockResource;
+    }
+
+    public String getNotificationTo() {
+        return notificationTo;
+    }
+
+    public List<String> resourceEnvironment() {
+        return resourceEnvironment == null ? List.of() : List.copyOf(resourceEnvironment);
     }
 
     public String getPluginVersion() {

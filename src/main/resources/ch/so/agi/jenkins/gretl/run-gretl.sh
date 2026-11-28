@@ -1,5 +1,5 @@
 #!/bin/sh
-set -eu
+set -efu
 
 case "$WORKSPACE" in
     /work/?*) workspace_subpath=${WORKSPACE#/work/} ;;
@@ -25,6 +25,21 @@ done
 # Jenkins withEnv removes empty variables. Pass those as explicit Docker values.
 for property in ${GRETL_EMPTY_PROPERTY_NAMES:-}; do
     set -- "$@" --env "$property="
+done
+if [ -n "${GRETL_CPUS:-}" ]; then
+    set -- "$@" --cpus "$GRETL_CPUS"
+fi
+if [ -n "${GRETL_MEMORY_MIB:-}" ]; then
+    set -- "$@" --memory "${GRETL_MEMORY_MIB}m"
+fi
+for mount in ${GRETL_VOLUME_MOUNTS:-}; do
+    source=${mount#type=volume,source=}
+    source=${source%%,*}
+    if ! docker volume inspect "$source" >/dev/null 2>&1; then
+        printf '%s\n' "Das konfigurierte Docker-Volume $source ist nicht verfügbar." >&2
+        exit 1
+    fi
+    set -- "$@" --mount "$mount"
 done
 container=$(docker create --rm --init --name "$GRETL_CONTAINER" \
     --mount "type=volume,source=$GRETL_WORKSPACE_VOLUME,target=/workspace,volume-subpath=$workspace_subpath" \

@@ -43,3 +43,19 @@ Ein Upload entsteht beim Absenden und wird während des Wartens des Laufs auf de
 Ein Schritt kann anstelle von `task` eine `review` enthalten. `message`, `submitters` und `timeoutSeconds` bestimmen Auftrag, Jenkins-Benutzer oder Gruppen und Frist jeder Runde. `artifacts` veröffentlicht konkrete Prüfdateien, `checkpoint` sichert die für die nächste Phase benötigten regulären Dateien unter `build/`. Pfade zum Sichern und Rückspielen dürfen keine symbolischen Links enthalten. Deklariere alle später verwendeten Arbeitsdateien. Jenkins stellt die ursprünglichen Uploads unter `build/in/` separat wieder bereit. Mit `comment: true` kann die freigebende Person einen Kommentar erfassen. `repeat` aktiviert «Erneut prüfen» mit den darin definierten Gradle-Tasks. Die neue Prüfrunde verlangt einen eigenen Entscheid.
 
 Optionale Processing-Profile kommen aus der administrativen Jenkins-Konfiguration. Der Job greift über die Gradle-Properties `dbUriProcessing`, `dbUserProcessing` und `dbPwdProcessing` auf sein laufbezogenes Verarbeitungsschema zu. Die fachliche Prüfung liest den benötigten Zwischenstand in diesem Schema vor der Publikation. Ein Beispiel steht in [review_processing_db](../demo/gretljobs/review_processing_db/job.yaml).
+
+## Automatische Starts
+
+```yaml
+schedule:
+  cron: 'H 3 * * *'
+  parameters:
+    sourceValue: Morgendliche Verarbeitung
+onSuccess:
+  - job: downstream
+    parameters:
+      message: {from: sourceValue}
+      count: {value: 2}
+```
+
+`schedule` verwendet Jenkins-Cron samt `H`. Der Zeitplan startet nur bei administrativer Freigabe von Branch und Profil. `parameters` enthält Werte für Eingabe-IDs. `onSuccess` nennt den repositoryrelativen Zielpfad und übergibt entweder eine benannte Eingabe des Vorgängers mit `from` oder einen konstanten Wert mit `value`. Die IDs gehören zum Zielschema. Dessen Defaults und Pflichtwerte gelten auch für automatische Starts. Verwende für automatisch gestartete Jobs fachlich geeignete skalare Werte. Secrets und Uploads verbleiben im jeweiligen Startkontext. [Betrieb und Automation](../docs/OPERATIONS.md)

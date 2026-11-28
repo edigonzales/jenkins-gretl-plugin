@@ -1,0 +1,24 @@
+version: 1
+name: Folgelauf verarbeitet Meldung
+description: Verarbeitet die ausdrücklich übernommenen Werte und publiziert ein eigenes Ergebnis.
+tags: [Automation]
+nodeLabel: demo-gretl2
+profile: gretl2
+timeoutMinutes: 10
+parameters:
+  - id: message
+    label: Meldung
+    type: text
+    property: automationMessage
+    required: true
+  - id: count
+    label: Anzahl
+    type: integer
+    property: executionCount
+    required: true
+    min: 1
+    max: 20
+steps:
+  - name: Übergebene Werte verarbeiten
+    task: pack
+artifacts: [build/result.txt.gz]

@@ -1,0 +1,19 @@
+# Betrieb und Automation
+
+## Jenkins konfigurieren
+
+Die administrative [Demo-Konfiguration](../docker/jenkins.yaml) zeigt die verfügbaren Schlüssel. Richte für automatische Starts ein eigenes Jenkins-Konto mit Overall/Read und den nötigen Job/Read- und Job/Build-Rechten ein. Das Konto benötigt keinen API-Token. Das Plugin prüft seine aktuelle Identität im Security Realm und die nativen Rechte am konkreten Ziel. Das konfigurierte Konto darf keine Jenkins-Administrationsrechte haben.
+
+`scheduleBranches` und `scheduleProfiles` schalten Zeitpläne jeweils ausdrücklich frei. Jenkins wertet die zugelassenen Definitionen einmal pro Minute mit seiner Cron-Syntax aus. Eine Kennung pro Quelle, Branch, Job und Minute hält einen Wiederholungsaufruf in derselben Minute eindeutig. Der ermittelte Git-Commit wird beim Einreihen gespeichert. Verpasste Minuten werden übersprungen.
+
+Folgestarts laufen nach dem erfolgreichen Abschluss des Vorgängers asynchron. Der Vorgänger und sein Folgelauf verwenden denselben Git-Commit und Branch. Jeder Vorgänger löst seine eigene Kette aus. Bei ungültigen Zielwerten, fehlender Definition oder fehlender Berechtigung erscheint der Startfehler im Vorgängerlauf. Der Vorgänger behält sein fachliches Ergebnis. Die Oberfläche verlinkt den jeweils lesbaren Vorgänger oder Folgelauf.
+
+Vor der Einreihung speichert der Vorgängerlauf eine Zuordnung zum erwarteten Queue-Eintrag. Nach einem kontrollierten Neustart gleicht Jenkins diese Zuordnung mit der nativen Queue und vorhandenen Läufen ab. Ist der Einreihungszustand mehrdeutig, bleibt er als unbestätigt sichtbar. Ein neuer fachlicher Start ist dann eine bewusste Entscheidung.
+
+## Ressourcen und Lebensdauer
+
+Ein Profil kann `cpus`, `memoryMiB`, `volumes` und `lockResource` festlegen. Die Startdaten fixieren diese Angaben für den Lauf. Volumes werden vorab administrativ auf dem Docker-Daemon bereitgestellt. Der Profilalias `target` bestimmt den Pfad unter `/gretl-volumes/`. Ohne ausdrückliches `readOnly: false` ist der Mount schreibgeschützt. Definiere für gemeinsame externe Schreibziele über alle beteiligten Profile und Branches hinweg dasselbe native Jenkins-Lock. Ein schreibbares Volume braucht dieses Lock.
+
+Jenkins serialisiert Läufe desselben Items und verwaltet Workspace-Leases und Aufbewahrung. Der Aufräumschritt entfernt den Checkout des Laufs. Administrativ benannte Volumes bleiben erhalten. `retainedBuilds` setzt beim Anlegen eines Items oder bei fehlender Item-Regel die native Standardaufbewahrung. Die Demo verwendet 50 Läufe und behält die von Jenkins geschützten Referenzläufe. Die Processing-Schema-Lebensdauer und die Grenzen bei einer verweigerten Bereinigung stehen in der [Architektur](ARCHITECTURE.md#container-und-freigabe).
+
+`notificationTo` im administrativen Profil aktiviert den nativen Jenkins-Mail-Schritt für Abschlussmeldungen. Jenkins bestimmt die SMTP-Verbindung. Die lokale Demo liefert ausschliesslich an den synthetischen Mailpit-Briefkasten unter [localhost:18025](http://localhost:18025/). `GRETL_DEMO_MAIL_PORT` ändert den lokalen HTTP-Port zum Testbriefkasten. Der Mail-Schritt erhält eine eigene Frist von 30 Sekunden. Fehlgeschlagene Benachrichtigungen sind im Run-Log sichtbar und das fachliche Resultat bleibt erhalten. [Jenkins Mailer](https://plugins.jenkins.io/mailer/) · [Mailpit 1.34.0](https://github.com/axllent/mailpit/releases/tag/v1.34.0)

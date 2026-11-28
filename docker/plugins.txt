@@ -21,6 +21,7 @@ jackson2-api:2.22.4-449.v4ee9f4ec4123
 jakarta-activation-api:2.1.4-1
 jakarta-mail-api:2.1.5-1
 json-api:20260814-226.v20f9685d642c
+lockable-resources:1611.vd91dca_329d61
 mailer:534.v1b_36f5864073
 matrix-auth:3.3
 mina-sshd-api-common:2.20.1-199.v8ce76b_c93542

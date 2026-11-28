@@ -8,6 +8,7 @@ import hudson.model.Item;
 import hudson.model.Queue;
 import hudson.model.Result;
 import hudson.model.Run;
+import hudson.triggers.TimerTrigger.TimerTriggerCause;
 import hudson.util.HttpResponses;
 import hudson.util.RunList;
 import java.io.IOException;
@@ -128,6 +129,19 @@ final class GretlRuns {
         data.put("stages", stages(run));
         data.put("artifacts", artifacts(run));
         data.put("parameters", parameters(build));
+        var followups = GretlAutomation.relatedRuns(run);
+        data.put("followups", followups);
+        if (run.getResult() == Result.SUCCESS && build.getDefinition() != null
+                && build.getDefinition().get("onSuccess") instanceof List<?> targets) {
+            data.put("followupsPending", followups.size() < targets.size()
+                    || followups.stream().anyMatch(link -> "PENDING".equals(link.get("state"))
+                            || link.containsKey("queueUrl")));
+        }
+        var previous = upstream(run);
+        if (previous != null) {
+            data.put("upstream", Map.of("item", previous.getParent().getFullName(),
+                    "number", previous.getNumber(), "url", previous.getUrl()));
+        }
         data.put("logUrl", run.getUrl() + "logText/progressiveText");
         data.put("downloadUrl", run.getUrl() + "consoleText");
         return HttpResponses.okJSON(data);
@@ -147,11 +161,31 @@ final class GretlRuns {
             if (cause instanceof Cause.UserIdCause user) {
                 return "Manuell – " + user.getUserName();
             }
+            if (cause instanceof TimerTriggerCause) {
+                return "Zeitplan";
+            }
+            if (cause instanceof Cause.UpstreamCause) {
+                return "Folgestart";
+            }
             return cause.getShortDescription();
         }).orElse("Unbekannt");
         return new LinkedHashMap<>(Map.of(
                 "item", job.getFullName(), "name", build.getJobName(), "branch", build.getBranch(),
                 "start", start, "status", status, "trigger", trigger));
+    }
+
+    private static WorkflowRun upstream(WorkflowRun run) {
+        var cause = run.getCause(Cause.UpstreamCause.class);
+        if (cause != null) {
+            try {
+                if (cause.getUpstreamRun() instanceof WorkflowRun origin && readable(origin.getParent())) {
+                    return origin;
+                }
+            } catch (AccessDeniedException e) {
+                // The origin link follows native item read permission.
+            }
+        }
+        return null;
     }
 
     private static Map<String, Object> runRow(WorkflowRun run, GretlBuild build, String waiting, boolean reviewing) {

@@ -9,7 +9,38 @@ import org.jenkinsci.plugins.workflow.support.steps.input.Rejection
 
 def gretl = currentBuild.rawBuild.getAction(GretlBuild)
 currentBuild.displayName = "#${currentBuild.number} · ${gretl.jobName}"
-timeout(time: gretl.timeoutMinutes, unit: 'MINUTES') {
+def outcome = 'FAILURE'
+try {
+    timeout(time: gretl.timeoutMinutes, unit: 'MINUTES') {
+        if (gretl.lockResource == null) {
+            executeGretl(gretl)
+        } else {
+            lock(candidates: [gretl.lockResource]) {
+                executeGretl(gretl)
+            }
+        }
+    }
+    outcome = currentBuild.currentResult
+} catch (FlowInterruptedException interrupted) {
+    outcome = interrupted.result.toString()
+    throw interrupted
+} finally {
+    if (gretl.notificationTo != null) {
+        try {
+            timeout(time: 30, unit: 'SECONDS') {
+                mail(to: gretl.notificationTo, subject: "GRETL · ${outcome}",
+                    body: "${gretl.jobName}\n${env.BUILD_URL ?: ''}")
+            }
+        } catch (Exception failure) {
+            if (failure instanceof FlowInterruptedException && failure.isActualInterruption()) {
+                throw failure
+            }
+            echo 'Die GRETL-E-Mail konnte nicht gesendet werden.'
+        }
+    }
+}
+
+def executeGretl(gretl) {
     def databaseUrl = GretlDatabase.prepare(currentBuild.rawBuild)
     def restore = null
     boolean reviewed = false
@@ -71,7 +102,7 @@ def process(gretl, databaseUrl, tasks, restore, reviewed, save) {
                     "GRETL_CONTAINER=gretl-${UUID.randomUUID()}",
                     "GRETL_IMAGE=${gretl.image}",
                     "GRETL_JOB_PATH=${gretl.jobPath}"
-                ] + gretl.parameterEnvironment()
+                ] + gretl.resourceEnvironment() + gretl.parameterEnvironment()
                 if (databaseUrl == null) {
                     withEnv(environment) { runTasks(tasks) }
                 } else {

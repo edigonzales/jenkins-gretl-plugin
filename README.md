@@ -26,6 +26,9 @@ python3 integration-tests/job_contract.py
 python3 integration-tests/branch_catalog.py
 python3 integration-tests/parameters.py
 python3 integration-tests/run_details.py
+python3 integration-tests/automation.py
+python3 integration-tests/resources.py
+python3 integration-tests/notifications.py
 
 # Browserprüfung mit Node.js 22 und Chromium
 npm --prefix integration-tests ci
@@ -48,6 +51,7 @@ Den aktuellen Nachweis pro Phase führt der [Implementierungsstand](docs/IMPLEME
 - [Spezifikation und Abnahme](SPEC.md)
 - [Implementierungsplan](IMPLEMENTATION_PLAN.md)
 - [Architektur](docs/ARCHITECTURE.md)
+- [Betrieb und Automation](docs/OPERATIONS.md)
 - [Laufzeiten und Kompatibilität](docs/COMPATIBILITY.md)
 - [Bestandsanalyse und Migration](docs/MIGRATION.md)
 - [Designsystem](docs/DESIGN_SYSTEM.md)

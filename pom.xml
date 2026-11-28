@@ -113,6 +113,10 @@
       <artifactId>pipeline-input-step</artifactId>
     </dependency>
     <dependency>
+      <groupId>org.6wind.jenkins</groupId>
+      <artifactId>lockable-resources</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
       <version>42.7.15</version>

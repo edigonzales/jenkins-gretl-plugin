@@ -17,6 +17,34 @@
     "nodeLabel": {"$ref": "#/$defs/identifier"},
     "profile": {"$ref": "#/$defs/identifier"},
     "timeoutMinutes": {"type": "integer", "minimum": 1, "maximum": 10080, "default": 360},
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cron"],
+      "properties": {
+        "cron": {"type": "string", "pattern": "\\S", "maxLength": 300},
+        "parameters": {
+          "type": "object", "maxProperties": 24, "propertyNames": {"$ref": "#/$defs/property"},
+          "additionalProperties": {"$ref": "#/$defs/automatedValue"}
+        }
+      }
+    },
+    "onSuccess": {
+      "type": "array", "minItems": 1, "maxItems": 12,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["job"],
+        "properties": {
+          "job": {"type": "string", "maxLength": 100, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:/[A-Za-z0-9][A-Za-z0-9_-]*)*$"},
+          "parameters": {
+            "type": "object", "maxProperties": 24, "propertyNames": {"$ref": "#/$defs/property"},
+            "additionalProperties": {
+              "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": false,
+              "properties": {"from": {"$ref": "#/$defs/property"}, "value": {"$ref": "#/$defs/automatedValue"}}
+            }
+          }
+        }
+      }
+    },
     "parameters": {
       "type": "array",
       "maxItems": 24,
@@ -40,6 +68,7 @@
     }
   },
   "$defs": {
+    "automatedValue": {"type": ["string", "boolean", "integer"], "maxLength": 16000},
     "artifactPath": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$",
