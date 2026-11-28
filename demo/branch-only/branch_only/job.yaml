@@ -1,0 +1,11 @@
+version: 1
+name: Textdatei im Feature-Branch komprimieren
+description: Dieser Job und seine Eingabedatei sind nur im Feature-Branch vorhanden.
+tags: [Datei]
+nodeLabel: demo-gretl3
+profile: gretl3
+timeoutMinutes: 15
+steps:
+  - name: Textdatei komprimieren
+    task: pack
+artifacts: [build/result.txt.gz]

@@ -14,7 +14,7 @@ Jenkins öffnet unter [localhost:18080/jenkins/](http://localhost:18080/jenkins/
 
 Der Controller hat keine Build-Executors. Die Agents verbinden sich automatisch, verwenden den lokalen Docker-Socket und teilen mit GRETL jeweils nur den Unterpfad des laufbezogenen Workspace. Der Socket berechtigt den Agent zur Verwaltung des lokalen Docker-Daemons. Verwende die Demo-Agents ausschliesslich für die lokale synthetische Umgebung. GRETL und der Controller erhalten keinen Socket.
 
-Die beiden einfachen Jobs laufen über die im HPI enthaltene Pipeline und ihre [YAML-Definitionen](schema/README.md). Der Test des Jobvertrags startet sie über den serverseitigen Einstieg und prüft ungültige Definitionen, Rechte und das Warten auf einen Agent. Der Fachjobkatalog folgt in P3.
+Die beiden einfachen Jobs laufen über die im HPI enthaltene Pipeline und ihre [YAML-Definitionen](schema/README.md). Der Test des Jobvertrags startet sie über den serverseitigen Einstieg und prüft ungültige Definitionen, Rechte und das Warten auf einen Agent. Der Katalog und das Startformular sind über den [Jenkins-Endpunkt](http://localhost:18080/jenkins/gretl/catalog) erreichbar. Die Bedienoberfläche folgt in P4.
 
 ```sh
 # JDK 21 und unzip für den lokalen HPI-Build
@@ -23,6 +23,7 @@ Die beiden einfachen Jobs laufen über die im HPI enthaltene Pipeline und ihre [
 # Gegen die nach dem Compose-Start laufende Umgebung, mit Python 3
 python3 integration-tests/smoke.py
 python3 integration-tests/job_contract.py
+python3 integration-tests/branch_catalog.py
 ```
 
 Die Demo lässt sich einschliesslich ihrer Jenkins-Historie und PostGIS-Daten zurücksetzen. Dieser Befehl entfernt die Volumes des aktuellen Compose-Projekts.

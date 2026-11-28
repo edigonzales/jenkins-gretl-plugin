@@ -1,6 +1,7 @@
 package ch.so.agi.jenkins.gretl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -59,11 +60,21 @@ class JobDefinitionTest {
     @Test
     void requiresAnAdministrativeProfileForTheExactLabel() throws IOException {
         String image = "sogis/gretl:3@sha256:" + "0".repeat(64);
-        var profiles = List.of(new GretlConfiguration.Profile("demo", "demo-gretl3", image));
-        assertEquals(image, JobDefinition.profile("sample", read(VALID), profiles).getImage());
+        var profiles = List.of(new GretlConfiguration.Profile("demo", "demo-gretl3", image, List.of("main")));
+        assertEquals(image, JobDefinition.profile("sample", "main", read(VALID), profiles).getImage());
+        var forbidden = assertThrows(IllegalArgumentException.class,
+                () -> JobDefinition.profile("sample", "feature", read(VALID), profiles));
+        assertTrue(forbidden.getMessage().contains("profile"), forbidden.getMessage());
         var changed = read(VALID.replace("demo-gretl3", "controller"));
-        var invalid = assertThrows(IllegalArgumentException.class, () -> JobDefinition.profile("sample", changed, profiles));
+        var invalid = assertThrows(IllegalArgumentException.class, () -> JobDefinition.profile("sample", "main", changed, profiles));
         assertTrue(invalid.getMessage().contains("nodeLabel"), invalid.getMessage());
+    }
+
+    @Test
+    void itemNamesAreDistinctInJenkinsCaseInsensitiveLookup() {
+        String source = "git://git-fixture/gretljobs.git";
+        assertFalse(GretlCatalog.itemName(source, "main", "aa")
+                .equalsIgnoreCase(GretlCatalog.itemName(source, "main", "aG")));
     }
 
     private static void reject(String document, String field) {

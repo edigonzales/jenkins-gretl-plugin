@@ -15,8 +15,16 @@ from smoke import command, get_json, post, request, until
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def start(job, user="demo-starter"):
-    return json.loads(post("gretl/start", urlencode({"job": job}).encode(), user=user))["data"]
+def form(job, user="demo-starter", branch="main"):
+    return get_json("gretl/form?" + urlencode({"job": job, "branch": branch}), user=user)["data"]
+
+
+def submit(token, user="demo-starter"):
+    return json.loads(post("gretl/start", urlencode({"token": token}).encode(), user=user))["data"]
+
+
+def start(job, user="demo-starter", branch="main"):
+    return submit(form(job, user=user, branch=branch)["token"], user=user)
 
 
 def expect_http(status, field, operation):
@@ -30,7 +38,7 @@ def expect_http(status, field, operation):
         raise AssertionError(f"Expected HTTP {status} with {field}")
 
 
-def verify_artifact(job, queued):
+def verify_artifact(job, queued, expected=None):
     number = until(
         lambda: get_json(f"queue/item/{queued['queueId']}/api/json").get("executable", {}).get("number"),
         f"{job} did not leave the initial queue",
@@ -40,61 +48,72 @@ def verify_artifact(job, queued):
     console = request(f"{run}/consoleText").decode()
     assert result == "SUCCESS", console
     assert queued["revision"] in console, console
-    expected = (ROOT / "demo" / "gretljobs" / job / "input.txt").read_bytes()
+    if expected is None:
+        expected = (ROOT / "demo" / "gretljobs" / job / "input.txt").read_bytes()
     actual = gzip.decompress(request(f"{run}/artifact/{job}/build/result.txt.gz"))
     assert actual == expected
     print(f"{job}: schema, exact checkout and native artifact verified for run {number}")
     return run
 
 
+FIXTURE = ("docker", "compose", "exec", "-T", "git-fixture")
+REPOSITORY = "/srv/gretljobs.git"
+
+
+def git_fixture(*args):
+    return command(*FIXTURE, "git", "--git-dir", REPOSITORY, *args)
+
+
+def fixture_commit(branch, changes):
+    original = git_fixture("rev-parse", branch)
+    commands = [
+        "set -eu",
+        'workdir=$(mktemp -d)',
+        f'git --git-dir={REPOSITORY} worktree add -q --detach "$workdir" {original}',
+        f"""trap 'git --git-dir={REPOSITORY} worktree remove --force "$workdir"' EXIT""",
+        'cd "$workdir"',
+        *changes,
+        "git add .",
+        "git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Temporärer Integrationstest'",
+        'updated=$(git rev-parse HEAD)',
+        f'git --git-dir={REPOSITORY} update-ref {branch} "$updated" {original}',
+        r'printf "%s\n" "$updated"',
+    ]
+    updated = subprocess.check_output((*FIXTURE, "sh", "-s"), input="\n".join(commands) + "\n", text=True).strip()
+    return original, updated
+
+
 def invalid_definitions():
-    repository = "/srv/gretljobs.git"
     branch = "refs/heads/main"
-    original = command("docker", "compose", "exec", "-T", "git-fixture", "git", "--git-dir", repository,
-                       "rev-parse", branch)
     marker = uuid.uuid4().hex[:10]
     names = [f"invalid_{case}_{marker}" for case in ("missing", "empty", "forbidden")]
     source = (ROOT / "demo" / "gretljobs" / "simple_gretl3" / "job.yaml").read_text()
     label = "nodeLabel: demo-gretl3\n"
     cases = (source.replace(label, ""), source.replace(label, "nodeLabel: ''\n"),
              source.replace(label, "nodeLabel: built-in\n"))
-
-    commands = [
-        "set -eu",
-        'workdir=$(mktemp -d)',
-        f'git --git-dir={repository} worktree add -q --detach "$workdir" {original}',
-        f'trap \'git --git-dir={repository} worktree remove --force "$workdir"\' EXIT',
-        'cd "$workdir"',
-    ]
+    changes = []
     for name, definition in zip(names, cases):
-        commands.extend([
+        changes.extend([
             f"mkdir {name}",
             f"cp simple_gretl3/build.gradle {name}/build.gradle",
             f"cat > {name}/job.yaml <<'GRETL_YAML'",
             definition.rstrip(),
             "GRETL_YAML",
         ])
-    commands.extend([
-        "git add .",
-        "git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Temporäre Schematests'",
-        'updated=$(git rev-parse HEAD)',
-        f'git --git-dir={repository} update-ref {branch} "$updated" {original}',
-        r'printf "%s\n" "$updated"',
-    ])
-    updated = subprocess.check_output(
-        ("docker", "compose", "exec", "-T", "git-fixture", "sh", "-s"),
-        input="\n".join(commands) + "\n", text=True,
-    ).strip()
+    original, updated = fixture_commit(branch, changes)
     try:
         before = {item["name"] for item in get_json("api/json?tree=jobs[name]")["jobs"]}
         for name in names:
             expect_http(400, "nodeLabel", lambda: start(name))
         after = {item["name"] for item in get_json("api/json?tree=jobs[name]")["jobs"]}
         assert before == after, "An invalid definition left a native job behind"
+        catalog = get_json("gretl/catalog", user="demo-starter")["data"]["jobs"]
+        entries = {entry["path"]: entry for entry in catalog}
+        assert entries["simple_gretl3"]["canBuild"]
+        assert all("nodeLabel" in entries[name]["error"] for name in names)
         print("REST rejected missing, empty and administratively forbidden node labels")
     finally:
-        command("docker", "compose", "exec", "-T", "git-fixture", "git", "--git-dir", repository,
-                "update-ref", branch, original, updated)
+        git_fixture("update-ref", branch, original, updated)
 
 
 def main():

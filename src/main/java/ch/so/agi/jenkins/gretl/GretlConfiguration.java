@@ -20,7 +20,7 @@ public final class GretlConfiguration extends GlobalConfiguration {
 
     private String sourceUrl;
     private String sourceCredentialsId;
-    private String branch = "main";
+    private List<String> branches = new ArrayList<>(List.of("main"));
     private List<Profile> profiles = new ArrayList<>();
 
     public GretlConfiguration() {
@@ -62,22 +62,35 @@ public final class GretlConfiguration extends GlobalConfiguration {
         save();
     }
 
-    public String getBranch() {
-        return branch;
+    public List<String> getBranches() {
+        return List.copyOf(branches);
     }
 
     @DataBoundSetter
-    public void setBranch(String branch) {
-        if (!branch.matches("[A-Za-z0-9][A-Za-z0-9/_.-]{0,79}")
-                || branch.contains("..")
-                || branch.contains("//")
-                || branch.endsWith("/")
-                || branch.endsWith(".")
-                || branch.endsWith(".lock")) {
-            throw new IllegalArgumentException("branch benötigt einen gültigen Git-Branchnamen.");
-        }
-        this.branch = branch;
+    public void setBranches(List<String> branches) {
+        this.branches = validateBranches(branches);
         save();
+    }
+
+    private static List<String> validateBranches(List<String> branches) {
+        if (branches.isEmpty() || new HashSet<>(branches).size() != branches.size()) {
+            throw new IllegalArgumentException("branches benötigt mindestens einen eindeutigen Git-Branchnamen.");
+        }
+        for (String branch : branches) {
+            if (!branch.matches("[A-Za-z0-9][A-Za-z0-9/_.-]{0,79}")
+                    || branch.contains("..")
+                    || branch.contains("//")
+                    || branch.endsWith("/")
+                    || branch.endsWith(".")) {
+                throw new IllegalArgumentException("branches enthält einen ungültigen Git-Branchnamen.");
+            }
+            for (String part : branch.split("/")) {
+                if (part.startsWith(".") || part.endsWith(".lock")) {
+                    throw new IllegalArgumentException("branches enthält einen ungültigen Git-Branchnamen.");
+                }
+            }
+        }
+        return new ArrayList<>(branches);
     }
 
     public List<Profile> getProfiles() {
@@ -100,9 +113,10 @@ public final class GretlConfiguration extends GlobalConfiguration {
         private final String name;
         private final String nodeLabel;
         private final String image;
+        private final List<String> branches;
 
         @DataBoundConstructor
-        public Profile(String name, String nodeLabel, String image) {
+        public Profile(String name, String nodeLabel, String image, List<String> branches) {
             if (!IDENTIFIER.matcher(name).matches() || !IDENTIFIER.matcher(nodeLabel).matches()) {
                 throw new IllegalArgumentException("Profilname und nodeLabel müssen einzelne Bezeichner sein.");
             }
@@ -112,6 +126,7 @@ public final class GretlConfiguration extends GlobalConfiguration {
             this.name = name;
             this.nodeLabel = nodeLabel;
             this.image = image;
+            this.branches = validateBranches(branches);
         }
 
         public String getName() {
@@ -120,6 +135,10 @@ public final class GretlConfiguration extends GlobalConfiguration {
 
         public String getNodeLabel() {
             return nodeLabel;
+        }
+
+        public List<String> getBranches() {
+            return List.copyOf(branches);
         }
 
         public String getImage() {

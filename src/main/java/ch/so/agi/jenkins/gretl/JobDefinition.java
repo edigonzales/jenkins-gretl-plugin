@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamReadFeature;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.core.util.JsonParserDelegate;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,7 +18,9 @@ import com.networknt.schema.SpecificationVersion;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 final class JobDefinition {
@@ -79,11 +82,19 @@ final class JobDefinition {
         return definition;
     }
 
-    static GretlConfiguration.Profile profile(String path, JsonNode definition, List<GretlConfiguration.Profile> profiles) {
+    static Map<String, Object> snapshot(JsonNode definition) {
+        return YAML.convertValue(definition, new TypeReference<LinkedHashMap<String, Object>>() {});
+    }
+
+    static GretlConfiguration.Profile profile(
+            String path, String branch, JsonNode definition, List<GretlConfiguration.Profile> profiles) {
         String name = definition.get("profile").asText();
         String label = definition.get("nodeLabel").asText();
         for (GretlConfiguration.Profile profile : profiles) {
             if (profile.getName().equals(name)) {
+                if (!profile.getBranches().contains(branch)) {
+                    throw error(path, "profile", "Das Profil „" + name + "“ ist für diesen Branch nicht zugelassen.");
+                }
                 if (profile.getNodeLabel().equals(label)) {
                     return profile;
                 }

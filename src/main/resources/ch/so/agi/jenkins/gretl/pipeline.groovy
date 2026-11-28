@@ -16,7 +16,7 @@ timeout(time: gretl.timeoutMinutes, unit: 'MINUTES') {
                 "GRETL_IMAGE=${gretl.image}",
                 "GRETL_JOB_PATH=${gretl.jobPath}"
             ]) {
-                for (def step : gretl.steps) {
+                for (def step : gretl.definition.steps) {
                     stage(step.name) {
                         withEnv(["GRETL_TASK=${step.task}"]) {
                             sh(label: step.name, script: launchGretl)
@@ -24,9 +24,9 @@ timeout(time: gretl.timeoutMinutes, unit: 'MINUTES') {
                     }
                 }
             }
-            if (gretl.artifacts) {
+            if (gretl.definition.artifacts) {
                 stage('Ergebnisse sichern') {
-                    for (def artifact : gretl.artifacts) {
+                    for (def artifact : gretl.definition.artifacts) {
                         archiveArtifacts artifacts: "${gretl.jobPath}/${artifact}", followSymlinks: false
                     }
                 }

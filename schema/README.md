@@ -16,6 +16,6 @@ steps:
 artifacts: [build/result.txt.gz]
 ```
 
-`nodeLabel` ist ein explizites einzelnes Jenkins-Label. Das gewählte Profil muss dieses Label administrativ zulassen. Der Profileintrag liefert das auf einen Digest aufgelöste GRETL-Image. Die Definition darf weder das Image noch Docker-Optionen angeben. Ohne `timeoutMinutes` gilt das im Schema hinterlegte Limit. Ein Schritt enthält einen statischen Gradle-Tasknamen. Gradle-Projektpfade wie `:import:prepare` sind erlaubt. Artefakte nennen konkrete relative Dateipfade im Jobverzeichnis. Jenkins archiviert sie nach den Tasks.
+`nodeLabel` ist ein explizites einzelnes Jenkins-Label. Das gewählte Profil muss das Label und den gewählten Branch administrativ zulassen. Der Profileintrag liefert das auf einen Digest aufgelöste GRETL-Image. Die Definition darf weder das Image noch Docker-Optionen angeben. Ohne `timeoutMinutes` gilt das im Schema hinterlegte Limit. Ein Schritt enthält einen statischen Gradle-Tasknamen. Gradle-Projektpfade wie `:import:prepare` sind erlaubt. Artefakte nennen konkrete relative Dateipfade im Jobverzeichnis. Jenkins archiviert sie nach den Tasks.
 
 Das [Migrationsdokument](../docs/MIGRATION.md) ordnet die bisherigen Einstellungen zu. Die [Compose-Beispiele](../demo/gretljobs) enthalten ausführbare Jobs.
