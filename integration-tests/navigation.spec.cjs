@@ -1,0 +1,105 @@
+const {test, expect} = require("@playwright/test");
+
+const jenkins = new URL((process.env.GRETL_TEST_URL || "http://localhost:18080/jenkins").replace(/\/$/, "") + "/");
+if (jenkins.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(jenkins.hostname)) {
+  throw new Error("Die Browserprüfung verwendet nur den lokalen Jenkins.");
+}
+const app = new URL("gretl/", jenkins);
+
+async function signIn(page, user) {
+  await page.goto(new URL("login", jenkins).href, {waitUntil: "domcontentloaded"});
+  await page.locator("input[name='j_username']").fill(user);
+  await page.locator("input[name='j_password']").fill(user);
+  await page.locator("button[type='submit']").click();
+  await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
+}
+
+test("Jobkatalog, Start und Ausführungen unter einem Kontextpfad", async ({page}, testInfo) => {
+  const assets = [];
+  page.on("request", request => {
+    if (request.url().includes("/plugin/jenkins-gretl/")) assets.push(request.url());
+  });
+  await signIn(page, "demo-starter");
+  await page.goto(app.href, {waitUntil: "domcontentloaded"});
+  await expect(page.getByRole("heading", {name: "Jobs", exact: true})).toBeVisible();
+  const search = page.getByRole("searchbox", {name: "Job suchen"});
+  await expect(search).toBeVisible();
+  await expect(page.getByText("Textdatei mit GRETL 2 komprimieren")).toBeVisible();
+  await expect(page.getByText("Textdatei im Feature-Branch komprimieren")).toHaveCount(0);
+  await search.fill("keine solche Datei");
+  await expect(page.getByText("Keine Jobs entsprechen der Suche.")).toBeVisible();
+  await search.fill("");
+  await search.focus();
+  await page.keyboard.press("Tab");
+  const focus = await page.locator(":focus").evaluate(node => ({
+    outline: getComputedStyle(node).outlineStyle,
+    inside: Boolean(node.closest(".gretl")),
+  }));
+  expect(focus).toEqual({outline: "solid", inside: true});
+
+  await page.getByLabel("Branch", {exact: true}).selectOption("feature/branch-only");
+  const job = page.getByRole("article").filter({hasText: "Textdatei im Feature-Branch komprimieren"});
+  await expect(job).toBeVisible();
+  await expect(job.getByRole("link", {name: "Job starten"})).toHaveCSS("background-color", "rgb(43, 92, 138)");
+  await expect(page.getByRole("article").filter({hasText: "simple_gretl2"})).toContainText("nicht zugelassen");
+  await page.evaluate(async () => {
+    await document.fonts.load('16px "GRETL Source Sans 3"');
+    await document.fonts.load('13px "GRETL JetBrains Mono"');
+  });
+  for (const name of ["gretl.css", "gretl.js", "fonts/source-sans-3.woff2", "fonts/jetbrains-mono.woff2"]) {
+    expect(assets).toContain(new URL("plugin/jenkins-gretl/" + name, jenkins).href);
+  }
+  await page.screenshot({path: testInfo.outputPath("jobs.png")});
+  await job.getByRole("link", {name: "Job starten"}).click();
+  await expect(page.getByRole("heading", {name: "Job starten", exact: true})).toBeVisible();
+  await expect(page.getByText("Textdatei im Feature-Branch komprimieren")).toBeVisible();
+  await page.getByRole("button", {name: "Job starten"}).click();
+  await expect(page).toHaveURL(/view=executions&queued=[0-9]+/);
+  const queueId = new URL(page.url()).searchParams.get("queued");
+  const queueURL = new URL(`queue/item/${queueId}/api/json`, jenkins);
+  await expect.poll(async () => {
+    const response = await page.request.get(queueURL.href);
+    return response.ok() ? (await response.json()).executable?.url : "";
+  }).toBeTruthy();
+  const runURL = (await (await page.request.get(queueURL.href)).json()).executable.url;
+  await expect.poll(async () => {
+    const response = await page.request.get(runURL + "api/json");
+    return (await response.json()).result;
+  }, {timeout: 75_000}).toBe("SUCCESS");
+  await page.reload({waitUntil: "domcontentloaded"});
+  await expect(page.getByRole("heading", {name: "Ausführungen", exact: true})).toBeVisible();
+  await expect(page.getByRole("link", {name: "Ausführungen"})).toHaveAttribute("aria-current", "page");
+  const row = page.getByRole("row").filter({has: page.locator(`a[href="${runURL}"]`)});
+  await expect(row).toContainText("Erfolgreich");
+  await expect(row).toContainText("Manuell");
+  await page.screenshot({path: testInfo.outputPath("ausfuehrungen.png")});
+});
+
+test("Rechte, schmale Ansicht, Textvergrösserung und CSS-Grenze", async ({page}, testInfo) => {
+  await signIn(page, "demo-reader");
+  await page.goto(app.href, {waitUntil: "domcontentloaded"});
+  await expect(page.getByText("Textdatei mit GRETL 2 komprimieren")).toBeVisible();
+  await expect(page.getByRole("link", {name: "Job starten"})).toHaveCount(0);
+  await page.setViewportSize({width: 480, height: 820});
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  expect(await page.locator(".gretl").evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(page.getByLabel("Job suchen")).toBeVisible();
+  await page.screenshot({path: testInfo.outputPath("jobs-textvergroessert.png")});
+  await page.goto(jenkins.href, {waitUntil: "domcontentloaded"});
+  await expect(page.locator('link[href*="/plugin/jenkins-gretl/gretl.css"]')).toHaveCount(0);
+  expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--dw-action-bg"))).toBe("");
+});
+
+test("Auswahl bleibt bei nicht verfügbarem Branch bedienbar", async ({page}) => {
+  await signIn(page, "demo-limited");
+  await page.goto(new URL("?branch=unavailable", app).href, {waitUntil: "domcontentloaded"});
+  await expect(page.getByText("Dieser GRETL-Branch ist nicht freigegeben oder nicht verfügbar.")).toBeVisible();
+  await page.getByLabel("Branch", {exact: true}).selectOption("feature/branch-only");
+  await expect(page.getByText("Für diesen Branch sind keine Jobs sichtbar.")).toBeVisible();
+  await expect(page.getByText("Textdatei im Feature-Branch komprimieren")).toHaveCount(0);
+  await page.getByRole("link", {name: "Ausführungen"}).click();
+  await expect(page.getByText("Es sind keine Ausführungen sichtbar.")).toBeVisible();
+  const response = await page.request.get(new URL("runs", app).href);
+  expect(response.ok()).toBe(true);
+  expect((await response.json()).data.runs).toEqual([]);
+});

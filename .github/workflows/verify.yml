@@ -10,6 +10,12 @@ jobs:
       - run: python3 integration-tests/smoke.py
       - run: python3 integration-tests/job_contract.py
       - run: python3 integration-tests/branch_catalog.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix integration-tests ci
+      - run: npm --prefix integration-tests exec -- playwright install --with-deps chromium
+      - run: npm --prefix integration-tests run test:ui
       - name: Export tested HPI
         run: |
           mkdir -p target

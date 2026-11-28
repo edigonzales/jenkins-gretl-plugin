@@ -68,7 +68,7 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
     }
 
     public String getJobName() {
-        return (String) definition.get("name");
+        return definition == null ? jobPath : (String) definition.get("name");
     }
 
     public String getImage() {

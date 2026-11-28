@@ -1,6 +1,6 @@
 # Designsystem
 
-Referenz ist das neutrale Datenwerkstatt-Theme. Das Plugin verwendet weisse Arbeitsflächen, helles Grau für Funktionsbereiche und gedämpftes Blau `#2B5C8A` für führende Aktionen. Bedingungen, Gestaltung und Marke werden zentral gepflegt. Die [Herkunft](DESIGN_SYSTEM_PROVENANCE.md) nennt die Quellrevision.
+Referenz ist das neutrale Datenwerkstatt-Theme. Das Plugin verwendet weisse Arbeitsflächen, helles Grau für Funktionsbereiche und gedämpftes Blau `#2B5C8A` für führende Aktionen. Die CSS-Tokens und die administrativ konfigurierbare Marke sind getrennt. Die [Herkunft](DESIGN_SYSTEM_PROVENANCE.md) nennt die Quellrevision.
 
 - Semantische Tokens definieren Fläche, Text, Aktion, Auswahl, Kontur, Fokus und Status. Verwende das 4-px-Raster, 4-px-Controlradien, feine Trennlinien und genügend Abstand.
 - Source Sans 3 (400, 500, 600 und sparsam 700) dient der Oberfläche. JetBrains Mono dient Log und Code. Assets werden lokal mit Systemfallback geladen.
@@ -20,4 +20,8 @@ Referenz ist das neutrale Datenwerkstatt-Theme. Das Plugin verwendet weisse Arbe
 | Resultate und Freigabe | Semantische Ergebnisliste, Auftragsbeschreibung, Kommentar und klar gewichtete Entscheidungen. |
 | Log | Lokale Monospace-Schrift, inkrementeller Text, Suche im geladenen Umfang sowie der vollständige native Download. |
 
-P4 ergänzt diese Referenz um die tatsächlich eingesetzten Styles und Tests. Gezielte Tests nutzen das installierte HPI und prüfen Tastatur, vergrösserten Text, schmale Breite, Kontextpfad und fremde Jenkins-Ansichten.
+Die Oberfläche verwendet das Wurzelelement `.gretl` und die semantischen `--dw-*`-Tokens in [gretl.css](../src/main/webapp/gretl.css). Die Jobliste nutzt `.gretl-job` mit Name, Beschreibung und beschriftetem Bereich. Eingaben und Aktionsgruppen nutzen `.gretl-field` und `.gretl-actions`. Ausführungen verwenden die semantische Tabelle `.gretl-table` mit Textstatus `.gretl-status`. Primäraktionen nutzen `.gretl-button`. `.gretl-secondary` kennzeichnet die umrandete zweite Gewichtung. Die Laufdetail-, Log- und Freigabekomponenten werden mit ihren Ansichten ergänzt.
+
+Unter `unclassified.gretl` in JCasC stehen `productName`, der optionale `organizationName` und `brandLogo`. Das Standardlogo wird mit dem Plugin ausgeliefert. Ein angepasstes Logo darf im lokalen Jenkins-`userContent` liegen. Bei nur einem administrativ zugelassenen Branch entfällt die Branch-Auswahl.
+
+Die [Browserprüfung](../integration-tests/navigation.spec.cjs) verwendet das installierte HPI und echte Jobs und Läufe. Sie prüft Tastaturfokus, 200 Prozent Textgrösse, schmale Breite, den Jenkins-Kontextpfad und den CSS-Geltungsbereich. Die veränderte Textgrösse simuliert Textvergrösserung. Die Abnahme beim nativen Browserzoom ist damit noch offen.

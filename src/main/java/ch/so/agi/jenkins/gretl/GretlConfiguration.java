@@ -18,6 +18,9 @@ public final class GretlConfiguration extends GlobalConfiguration {
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
     private static final Pattern IMAGE = Pattern.compile("sogis/gretl:[23]@sha256:[0-9a-f]{64}");
 
+    private String productName = "GRETL";
+    private String organizationName = "";
+    private String brandLogo = "plugin/jenkins-gretl/img/collection.svg";
     private String sourceUrl;
     private String sourceCredentialsId;
     private List<String> branches = new ArrayList<>(List.of("main"));
@@ -29,6 +32,46 @@ public final class GretlConfiguration extends GlobalConfiguration {
 
     public static GretlConfiguration get() {
         return GlobalConfiguration.all().getInstance(GretlConfiguration.class);
+    }
+
+    public String getProductName() {
+        return productName;
+    }
+
+    @DataBoundSetter
+    public void setProductName(String productName) {
+        if (productName.isBlank() || productName.length() > 80) {
+            throw new IllegalArgumentException("productName benötigt einen Namen bis 80 Zeichen.");
+        }
+        this.productName = productName;
+        save();
+    }
+
+    public String getOrganizationName() {
+        return organizationName;
+    }
+
+    @DataBoundSetter
+    public void setOrganizationName(String organizationName) {
+        if (organizationName.length() > 80) {
+            throw new IllegalArgumentException("organizationName erlaubt höchstens 80 Zeichen.");
+        }
+        this.organizationName = organizationName;
+        save();
+    }
+
+    public String getBrandLogo() {
+        return brandLogo;
+    }
+
+    @DataBoundSetter
+    public void setBrandLogo(String brandLogo) {
+        if (!brandLogo.equals("plugin/jenkins-gretl/img/collection.svg")
+                && !brandLogo.matches("userContent/[A-Za-z0-9][A-Za-z0-9_-]{0,70}\\.(?:svg|png|webp)")) {
+            throw new IllegalArgumentException("brandLogo benötigt ein lokales Jenkins-Logo.");
+        }
+        this.brandLogo = brandLogo;
+        save();
     }
 
     public String getSourceUrl() {

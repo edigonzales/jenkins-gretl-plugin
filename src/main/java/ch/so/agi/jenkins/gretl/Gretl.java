@@ -6,7 +6,9 @@ import hudson.model.Cause;
 import hudson.model.CauseAction;
 import hudson.model.Item;
 import hudson.model.RootAction;
+import hudson.model.Result;
 import hudson.util.HttpResponses;
+import hudson.util.RunList;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Base64;
@@ -15,27 +17,80 @@ import java.util.Map;
 import jenkins.model.Jenkins;
 import jenkins.security.HMACConfidentialKey;
 import org.kohsuke.stapler.HttpResponse;
+import org.jenkinsci.plugins.workflow.job.WorkflowJob;
+import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
 @Extension
 public final class Gretl implements RootAction {
     private static final HMACConfidentialKey FORM_KEY = new HMACConfidentialKey(Gretl.class, "start-form");
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final int DISPLAY_RUNS = 50;
 
     @Override
     public String getIconFileName() {
-        return null;
+        return "symbol-terminal";
     }
 
     @Override
     public String getDisplayName() {
-        return "GRETL";
+        return GretlConfiguration.get().getProductName();
     }
 
     @Override
     public String getUrlName() {
         return "gretl";
+    }
+
+    public String getOrganizationName() {
+        return GretlConfiguration.get().getOrganizationName();
+    }
+
+    public String getBrandLogo() {
+        return GretlConfiguration.get().getBrandLogo();
+    }
+
+    public List<String> getCatalogBranches() {
+        return GretlConfiguration.get().getBranches();
+    }
+
+    public HttpResponse doIndex(StaplerRequest2 request, @QueryParameter String view) {
+        Jenkins.get().checkPermission(Jenkins.READ);
+        String page = "executions".equals(view) || "start".equals(view) ? view : "jobs";
+        request.setAttribute("gretlView", page);
+        return HttpResponses.forwardToView(this, "index.jelly");
+    }
+
+    public HttpResponse doRuns() {
+        var jenkins = Jenkins.get();
+        jenkins.checkPermission(Jenkins.READ);
+        var readableJobs = jenkins.getAllItems(WorkflowJob.class).stream()
+                .filter(job -> job.getDefinition() instanceof GretlFlow && job.hasPermission(Item.READ))
+                .toList();
+        var visible = RunList.fromJobs(readableJobs).stream()
+                .filter(run -> run.getAction(GretlBuild.class) != null)
+                .limit(DISPLAY_RUNS + 1L)
+                .toList();
+        var runs = visible.stream().limit(DISPLAY_RUNS).map(Gretl::runData).toList();
+        return HttpResponses.okJSON(Map.of("runs", runs, "limited", visible.size() > DISPLAY_RUNS));
+    }
+
+    private static Map<String, Object> runData(WorkflowRun run) {
+        var build = run.getAction(GretlBuild.class);
+        Result result = run.getResult();
+        String status = run.isBuilding() || result == null ? "RUNNING" : result.toString();
+        String trigger = run.getCauses().stream().findFirst().map(cause -> {
+            if (cause instanceof Cause.UserIdCause user) {
+                return "Manuell – " + user.getUserName();
+            }
+            return cause.getShortDescription();
+        }).orElse("Unbekannt");
+        return Map.of(
+                "name", build.getJobName(), "branch", build.getBranch(), "number", run.getNumber(),
+                "start", run.getStartTimeInMillis(), "status", status, "trigger", trigger,
+                "url", run.getUrl());
     }
 
     public HttpResponse doCatalog(@QueryParameter String branch) throws InterruptedException {

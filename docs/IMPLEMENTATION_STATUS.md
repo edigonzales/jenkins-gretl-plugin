@@ -54,3 +54,13 @@ Der Katalog liest die administrativ zugelassenen Branches der konfigurierten Que
 - Zwei überlappende Demo-Testversuche wurden beendet. Die lokale Git-Fixture wurde getrennt neu initialisiert und unterbrochene Testläufe wurden auf Jenkins abgebrochen. Der letzte erfolgreich ausgeführte Branch-Test verwendete einen freien Agent und eine unveränderte Ausgangsfixture.
 
 P3 belegt AT-03 und AT-04 für Formular und Queue auf arm64. Die Bindung während einer Freigabe und ihre Fortsetzung mit dem gespeicherten Image bleiben bis P7 offen.
+
+## P4 – Designsystem und echte Navigation
+
+Die Jenkins-Ansichten Jobs, Start und Ausführungen verwenden reale Katalog- und Laufdaten. Branchwechsel, Suche, Filter und Start funktionieren unter `/jenkins`. Lesende Nutzer sehen die vorgesehenen Jobs. Startaktionen und Startendpunkt folgen Item-Rechten. Die Ausführungsansicht zeigt die neuesten 50 lesbaren nativen Läufe und verlinkt ihre Detailansicht. Der Pluginbereich lädt lokale Schriften, neutrale Datenwerkstatt-Tokens und das dokumentierte Logo.
+
+- Der unabhängige Review mit `review-change` und `simplify-change` prüfte Baum `dcd9a32d8bbe1211a7075de52858e0f46eb0f3c3` gegen `89ce3b8`. Die Branch-Auswahl bleibt bei einem API-Fehler verfügbar. Die Einreihungsrückmeldung erscheint auch vor dem ersten nativen Lauf, mit Aktualisieren-Aktion. Abstände folgen dem 4-px-Raster. Die Statusregion bleibt für assistive Technik bestehen. Die Laufansicht nutzt Jenkins `RunList.fromJobs`. Der Review verglich die WOFF2-Dateien mit ihren gepinnten Originalen.
+- Der erneute Compose-Build und `npm --prefix integration-tests run test:ui` waren erfolgreich. Playwright 1.65.1 mit Chromium 159 führte drei Tests gegen das installierte HPI aus. Die Browserprüfung startete einen realen Feature-Branch-Job und fand dessen erfolgreiche Ausführung. Sie prüfte Tastaturfokus, beide lokalen Fonts, Leserechte, leere Daten für `demo-limited` auch am direkten Laufendpunkt, Wiederwahl des Branches nach einer Fehlermeldung, 480 px Breite mit 200 Prozent Textgrösse und eine fremde Jenkins-Seite ohne Plugin-CSS. Drei Screenshots wurden visuell geprüft.
+- Im ersten Browserlauf war der Branchfeldname durch eine implizite Labelzuordnung nicht eindeutig. Die Controls verwenden jetzt explizite Labels. Der betroffene Browserfall wurde erneut erfolgreich ausgeführt. JavaScript-Syntax, Jelly-XML, Compose-Konfiguration und Git-Whitespace wurden geprüft.
+
+P4 belegt die implementierten Ansichten und die zugehörige CSS-Isolation. Dynamische Eingaben, Laufdetails, Freigabe und nativer Browserzoom bleiben Teil der späteren Abnahme.
