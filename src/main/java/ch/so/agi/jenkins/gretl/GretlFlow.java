@@ -17,6 +17,7 @@ import org.jenkinsci.plugins.workflow.flow.FlowDurabilityHint;
 import org.jenkinsci.plugins.workflow.flow.FlowExecution;
 import org.jenkinsci.plugins.workflow.flow.FlowExecutionOwner;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
+import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 
 public final class GretlFlow extends FlowDefinition {
     @Override
@@ -29,6 +30,9 @@ public final class GretlFlow extends FlowDefinition {
                 .orElseThrow(() -> new IOException("GRETL benötigt einen validierten Startkontext."));
         if (!build.getPluginVersion().equals(pluginVersion())) {
             throw new IOException("Seit dem Einreihen wurde das GRETL-Plugin aktualisiert. Starte den Job mit der aktuellen Version erneut.");
+        }
+        if (owner.getExecutable() instanceof WorkflowRun run) {
+            build.recordQueueId(run.getQueueId());
         }
         return new CpsFlowExecution(
                 resource("pipeline.groovy"), false, owner, FlowDurabilityHint.MAX_SURVIVABILITY);

@@ -28,6 +28,8 @@ services:
       - controller-home:/var/jenkins_home
       - secret2:/agent-secrets/gretl2
       - secret3:/agent-secrets/gretl3
+      - secret3alt:/agent-secrets/gretl3-alt
+    networks: [default, processing-control]
   gretl2:
     <<: *agent
     environment:
@@ -50,6 +52,18 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - work3:/work
       - secret3:/run/agent-secret:ro
+  gretl3-alt:
+    <<: *agent
+    profiles: [replacement]
+    environment:
+      <<: *agent-environment
+      JENKINS_AGENT_NAME: gretl3-alt
+      GRETL_IMAGE: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
+      GRETL_WORKSPACE_VOLUME: ${COMPOSE_PROJECT_NAME}-gretl3-alt-work
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - work3alt:/work
+      - secret3alt:/run/agent-secret:ro
   git-fixture:
     build:
       context: .
@@ -67,14 +81,19 @@ services:
       - processing:/var/lib/postgresql/data
     networks:
       - processing
+      - processing-control
 networks:
   processing:
+  processing-control:
 volumes:
   controller-home:
   secret2:
   secret3:
+  secret3alt:
   work2:
     name: ${COMPOSE_PROJECT_NAME}-gretl2-work
   work3:
     name: ${COMPOSE_PROJECT_NAME}-gretl3-work
+  work3alt:
+    name: ${COMPOSE_PROJECT_NAME}-gretl3-alt-work
   processing:

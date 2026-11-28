@@ -26,28 +26,68 @@
       "type": "array",
       "uniqueItems": true,
       "maxItems": 40,
-      "items": {
-        "type": "string",
-        "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$",
-        "maxLength": 240
-      }
+      "items": {"$ref": "#/$defs/artifactPath"}
     },
     "steps": {
       "type": "array",
       "minItems": 1,
       "maxItems": 40,
       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["name", "task"],
-        "properties": {
-          "name": {"$ref": "#/$defs/title"},
-          "task": {"type": "string", "pattern": "^:?[A-Za-z0-9][A-Za-z0-9_.-]*(?::[A-Za-z0-9][A-Za-z0-9_.-]*)*$", "maxLength": 120}
-        }
+        "if": {"required": ["review"]},
+        "then": {"$ref": "#/$defs/reviewStep"},
+        "else": {"$ref": "#/$defs/taskStep"}
       }
     }
   },
   "$defs": {
+    "artifactPath": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$",
+      "maxLength": 240
+    },
+    "taskStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "task"],
+      "properties": {
+        "name": {"$ref": "#/$defs/title"},
+        "task": {"type": "string", "pattern": "^:?[A-Za-z0-9][A-Za-z0-9_.-]*(?::[A-Za-z0-9][A-Za-z0-9_.-]*)*$", "maxLength": 120}
+      }
+    },
+    "reviewStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "review"],
+      "properties": {
+        "name": {"$ref": "#/$defs/title"},
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["message", "submitters", "timeoutSeconds"],
+          "properties": {
+            "message": {"type": "string", "pattern": "\\S", "maxLength": 1000},
+            "submitters": {
+              "type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[A-Za-z0-9@._-]+$", "maxLength": 128}
+            },
+            "timeoutSeconds": {"type": "integer", "minimum": 5, "maximum": 604800},
+            "comment": {"type": "boolean"},
+            "artifacts": {
+              "type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true,
+              "items": {"$ref": "#/$defs/artifactPath"}
+            },
+            "checkpoint": {
+              "type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true,
+              "items": {"$ref": "#/$defs/artifactPath", "pattern": "^build/(?!in(?:/|$))"}
+            },
+            "repeat": {
+              "type": "array", "minItems": 1, "maxItems": 20,
+              "items": {"$ref": "#/$defs/taskStep"}
+            }
+          }
+        }
+      }
+    },
     "parameter": {
       "type": "object",
       "additionalProperties": false,

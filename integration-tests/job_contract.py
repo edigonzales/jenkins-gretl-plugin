@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2 tests of the installed plugin's native start and checkout."""
+"""Exercise the installed plugin's native start, checkout and basic GRETL demos."""
 
 import gzip
 import json
@@ -127,6 +127,9 @@ def main():
     post(f"job/{queued['item']}/build", user="demo-starter")
     assert not any(item["task"]["name"] == queued["item"] for item in get_json("queue/api/json")["items"])
     assert get_json(f"{run}/api/json")["number"] == get_json(f"job/{queued['item']}/lastBuild/api/json")["number"]
+
+    verify_artifact("database_processing", start("database_processing"),
+                    b'"wkt","srid"\n"POINT(2600000 1200000)","2056"\n')
 
     invalid_definitions()
 

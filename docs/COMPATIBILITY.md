@@ -14,6 +14,8 @@ Verifiziert am 28. November 2026. Die Projektreferenzen für den ursprünglichen
 
 Die GRETL-Versionsangaben stammen aus den Image-Labels und den mitgelieferten JARs. Java, Gradle, UID 1001, Projektverzeichnis und Init-Dateien wurden am arm64-Image geprüft. Ein Versionsaufruf belegt die Verfügbarkeit der Runtime. Den fachlichen Nachweis am installierten HPI führt die Abnahme separat.
 
+Wartende Freigaben setzen nach einem Neustart mit gleicher Plugin-Version und erhaltenem Jenkins-Home fort. Benötigte externe Ressourcen müssen weiter verfügbar sein. Der separate PostGIS-Dienst in Compose hält die temporären Processing-Schemas während des Laufs. Die üblichen externen Fach- und Publikationsdatenbanken bleiben in ihrer bestehenden Betriebsverantwortung.
+
 ## Bestehender Jenkins
 
 Die lokal verfügbaren GRETL-Betriebsunterlagen nennen für den Controller `registry.redhat.io/ocp-tools-4/jenkins-rhel9:v4.16.0-1750858387` sowie für den Agent den Tag `v4.16.0-1750856372`. Das sind Konfigurationsindizien. Der Registry-Aufruf lieferte HTTP 401 mit verpflichtender Red-Hat-Anmeldung. Eine Auskunft des laufenden Systems lag nicht vor. Tatsächliche Core-, Java- und Remoting-Versionen sowie die HPI-Installation auf dem Bestand bleiben offen. Das HPI benötigt mindestens die in seinem Manifest genannte Jenkins-Basis und die deklarierten Plugin-Abhängigkeiten.

@@ -20,7 +20,7 @@
 | `alw_fruchtfolgeflaechen`, `arp_nutzungsplanung_import` | Explizite Wiederholungs-Tasks mit neuen Inputs. Der freigegebene Run setzt die Publikation fort. |
 | `triggers.upstream` | Die expliziten Zielzuordnungen werden bei den Vorgängern deklariert. Mehrere Vorgänger lösen unabhängig aus. |
 | `triggers.cron`, Produktionsschalter im Generator | Jenkins-Zeitplan und administrativ freigegebener Branch-/Umgebungskontext. |
-| `xy_jenkinsfile_template_processing`, PostGIS im Pod | Administratives PostGIS-Profil mit Gradle-Verbindungsparametern. Benötigter Laufzustand ist beim Warten agentunabhängig. |
+| `xy_jenkinsfile_template_processing`, PostGIS im Pod | Optionales administratives Processing-Profil mit Gradle-Verbindungsparametern. Benötigter Zustand bleibt bis zum Laufabschluss verfügbar. Die Demo speichert ihn ausserhalb des Agents. Ein Verlust beendet den betroffenen Lauf vor der Publikation. |
 | `nodeLabel`, GRETL-Versionswechsel, CPU-/RAM-Einstellungen im Deployment | Verpflichtendes explizites Label und erlaubtes Profil. Bestehende Alias- und Ressourcenzuordnungen prüft die Administration. |
 | `agi_dummy_pvc`, `arp_nutzungsplanung_pub`, Datahub-Unterpfad | Benannte Volumes aus administrativen Profilen. Ein gemeinsames Schreibziel benötigt bei Konkurrenz denselben Jenkins-Lock. |
 | `afu_bootsanbindeplaetze_mfk`, `afu_bootsanbindeplaetze_sap`, `agi_schema_dump` | Deklarierte Resultate und native Jenkins-Artefakte. Zugriff folgt Item-Leserecht. |

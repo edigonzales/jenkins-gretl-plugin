@@ -22,18 +22,24 @@ Das [Migrationsdokument](../docs/MIGRATION.md) ordnet die bisherigen Einstellung
 
 ## Eingaben und Bindung
 
-Jede Eingabe hat eine technische \`id\`, eine verständliche \`label\` und eine explizite Gradle-\`property\`. Der Anzeigedialog zeichnet optionale Felder aus. \`required: true\` verlangt einen Wert. Ein ausgelassener Wert verwendet den deklarierten \`default\`, sofern vorhanden. Absichtlich leerer optionaler Text wird leer weitergegeben.
+Jede Eingabe hat eine technische `id`, eine verständliche `label` und eine explizite Gradle-`property`. Der Anzeigedialog zeichnet optionale Felder aus. `required: true` verlangt einen Wert. Ein ausgelassener Wert verwendet den deklarierten `default`, sofern vorhanden. Absichtlich leerer optionaler Text wird leer weitergegeben.
 
 | Typ | Gültige zusätzliche Angaben |
 | --- | --- |
-| \`text\`, \`multiline\` | \`minLength\`, \`maxLength\`, Zeichenfolge als \`default\`. Einzeiliger Text kann keine Zeilenumbrüche enthalten. |
-| \`integer\` | \`min\`, \`max\`, Ganzzahl als \`default\`. |
-| \`boolean\` | \`true\` oder \`false\` als \`default\`. |
-| \`choice\` | \`choices\` mit den zugelassenen Werten. Ein \`default\` muss in der Liste stehen. |
-| \`file\` | \`extensions\` ohne Punkt und \`maxBytes\`. Die erste Property erhält den relativen Dateipfad. Eine \`originalNameProperty\` kann den Originaldateinamen erhalten. |
+| `text`, `multiline` | `minLength`, `maxLength`, Zeichenfolge als `default`. Einzeiliger Text kann keine Zeilenumbrüche enthalten. |
+| `integer` | `min`, `max`, Ganzzahl als `default`. |
+| `boolean` | `true` oder `false` als `default`. |
+| `choice` | `choices` mit den zugelassenen Werten. Ein `default` muss in der Liste stehen. |
+| `file` | `extensions` ohne Punkt und `maxBytes`. Die erste Property erhält den relativen Dateipfad. Eine `originalNameProperty` kann den Originaldateinamen erhalten. |
 
-Der Server prüft Dateiendung, Grösse und Inhalt. \`txt\`, \`csv\` und \`itf\` benötigen UTF-8-Text. \`xtf\` und \`xml\` benötigen einen XML-Anfang und \`json\` und \`geojson\` einen JSON-Anfang. \`zip\` und \`xlsx\` benötigen eine ZIP-Signatur. \`gpkg\` benötigt einen SQLite-Dateikopf. Die fachliche Inhaltsvalidierung bleibt Aufgabe des Jobs.
+Der Server prüft Dateiendung, Grösse und Inhalt. `txt`, `csv` und `itf` benötigen UTF-8-Text. `xtf` und `xml` benötigen einen XML-Anfang und `json` und `geojson` einen JSON-Anfang. `zip` und `xlsx` benötigen eine ZIP-Signatur. `gpkg` benötigt einen SQLite-Dateikopf. Die fachliche Inhaltsvalidierung bleibt Aufgabe des Jobs.
 
-Das Plugin legt eine Datei unter \`build/in/<id>.<endung>\` im Jobverzeichnis ab und übergibt den Namen getrennt als Datenwert. Die Dateigrenze ist höchstens 16 MiB pro Feld und 64 MiB pro Anfrage. Das Multipart-Formular überträgt Text und Originalnamen als JSON-Metadaten und die Dateien als Binärteile. Damit bleiben Zeilenumbrüche und Anführungszeichen erhalten. Die Werte kommen als \`ORG_GRADLE_PROJECT_*\` unverändert in die Containerumgebung. Secrets gehören in Jenkins Credentials.
+Das Plugin legt eine Datei unter `build/in/<id>.<endung>` im Jobverzeichnis ab und übergibt den Namen getrennt als Datenwert. Die Dateigrenze ist höchstens 16 MiB pro Feld und 64 MiB pro Anfrage. Das Multipart-Formular überträgt Text und Originalnamen als JSON-Metadaten und die Dateien als Binärteile. Damit bleiben Zeilenumbrüche und Anführungszeichen erhalten. Die Werte kommen als `ORG_GRADLE_PROJECT_*` unverändert in die Containerumgebung. Secrets gehören in Jenkins Credentials.
 
 Ein Upload entsteht beim Absenden und wird während des Wartens des Laufs auf dem Controller aufbewahrt. Der native Queue-Abbruch und der Laufabschluss entfernen die zugehörigen Dateien. Eine periodische Prüfung entfernt verwaiste Verzeichnisse nach 24 Stunden. Neu geöffnete Formulare erlauben neue Starts. Wiederholungen derselben angenommenen Formularanfrage bekommen dieselbe Queue-ID.
+
+## Freigabe zwischen Phasen
+
+Ein Schritt kann anstelle von `task` eine `review` enthalten. `message`, `submitters` und `timeoutSeconds` bestimmen Auftrag, Jenkins-Benutzer oder Gruppen und Frist jeder Runde. `artifacts` veröffentlicht konkrete Prüfdateien, `checkpoint` sichert die für die nächste Phase benötigten regulären Dateien unter `build/`. Pfade zum Sichern und Rückspielen dürfen keine symbolischen Links enthalten. Deklariere alle später verwendeten Arbeitsdateien. Jenkins stellt die ursprünglichen Uploads unter `build/in/` separat wieder bereit. Mit `comment: true` kann die freigebende Person einen Kommentar erfassen. `repeat` aktiviert «Erneut prüfen» mit den darin definierten Gradle-Tasks. Die neue Prüfrunde verlangt einen eigenen Entscheid.
+
+Optionale Processing-Profile kommen aus der administrativen Jenkins-Konfiguration. Der Job greift über die Gradle-Properties `dbUriProcessing`, `dbUserProcessing` und `dbPwdProcessing` auf sein laufbezogenes Verarbeitungsschema zu. Die fachliche Prüfung liest den benötigten Zwischenstand in diesem Schema vor der Publikation. Ein Beispiel steht in [review_processing_db](../demo/gretljobs/review_processing_db/job.yaml).

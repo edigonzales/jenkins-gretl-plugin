@@ -33,10 +33,12 @@ npm --prefix integration-tests exec -- playwright install chromium
 npm --prefix integration-tests run test:ui
 ```
 
+Die Browserprüfungen der Freigaben verwenden die lokale Compose-Umgebung exklusiv. Im Dateifall starten sie den Controller neu, ersetzen Agent und Workspace und setzen den Lauf auf dem temporären Dienst `gretl3-alt` fort. Der Processing-Test verwendet ein erhaltenes Schema und simuliert in einem separaten Lauf den Verlust seines eigenen synthetischen Schemas. Lass während dieser Prüfungen keine anderen Demo-Jobs laufen. Die Teilprüfung lässt sich mit `npm --prefix integration-tests run test:ui -- reviews.spec.cjs` starten.
+
 Die Demo lässt sich einschliesslich ihrer Jenkins-Historie und PostGIS-Daten zurücksetzen. Dieser Befehl entfernt die Volumes des aktuellen Compose-Projekts.
 
 ```sh
-docker compose down --volumes
+docker compose --profile replacement down --volumes
 ```
 
 Den aktuellen Nachweis pro Phase führt der [Implementierungsstand](docs/IMPLEMENTATION_STATUS.md).

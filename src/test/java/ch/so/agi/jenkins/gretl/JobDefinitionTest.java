@@ -58,6 +58,27 @@ class JobDefinitionTest {
     }
 
     @Test
+    void restrictsReviewCheckpointsAndRepeatSteps() throws IOException {
+        var review = """
+                  - name: Prüfen
+                    review:
+                      message: Daten prüfen
+                      submitters: [demo-review]
+                      timeoutSeconds: 30
+                      checkpoint: [build/state.txt]
+                      repeat:
+                        - name: Nochmals kopieren
+                          task: ':prepare:copy'
+                """;
+        var job = read(VALID + review);
+        assertEquals("build/state.txt", job.get("steps").get(1).at("/review/checkpoint/0").asText());
+        reject(VALID + review.replace("build/state.txt", "build/in/upload.txt"), "checkpoint");
+        reject(VALID + review.replace("demo-review", "'demo-review,demo-reader'"), "submitters");
+        reject(VALID + review.replace("timeoutSeconds: 30", "timeoutSeconds: 1"), "timeoutSeconds");
+        reject(VALID + review.replace("task: ':prepare:copy'", "review: {}"), "repeat");
+    }
+
+    @Test
     void requiresAnAdministrativeProfileForTheExactLabel() throws IOException {
         String image = "sogis/gretl:3@sha256:" + "0".repeat(64);
         var profiles = List.of(new GretlConfiguration.Profile("demo", "demo-gretl3", image, List.of("main")));

@@ -11,7 +11,7 @@ Die [Spezifikation](SPEC.md) beschreibt den Funktionsumfang und die Abnahme. Der
 | P4 | Datenwerkstatt-Regeln, lokale Assets, Komponentenreferenz, Navigation und echte Listen. | Berechtigungsgefilterte reale Katalog- und Laufdaten unter einem Kontextpfad. |
 | P5 | Startformular mit sämtlichen Typen, serverseitiger Prüfung und laufbezogenen Uploads. | Reale Parameter- und Dateiverarbeitung, Sonderzeichen, Rechte und negative Eingaben. |
 | P6 | Queue, Laufdetail, Abbruch, Resultate, Artefakte und inkrementelles Log. | Installiertes HPI mit lesenden, startenden und abbrechenden Zugängen sowie direkten Endpunkten. |
-| P7 | Native Inputs, erneute Prüfung, persistente Dateien und PostGIS. | Fortsetzung desselben Runs nach Browserwechsel, Controller-Neustart und Agent-/Workspace-Verlust für Datei und DB. |
+| P7 | Native Freigaben und ausdrücklich konfigurierte Wiederholungsprüfungen setzen denselben Lauf fort. Benötigte Dateien und der noch benötigte Zustand optionaler Processing-Datenbanken bleiben verfügbar. Automatische Datenbankwiederherstellung liegt ausserhalb von V1. | Nach Browserwechsel und Controller-Neustart setzt die Dateifreigabe mit Ersatzagent fort. Die Processing-Demo arbeitet mit dem erhaltenen Zustand weiter und scheitert bei dessen Verlust vor der Publikation. Abbruch und Fristablauf bereinigen laufbezogene Ressourcen. |
 | P8 | Zeitpläne, Folgestarts, Ressourcenprofile, Volumes, Lock und Betriebsregeln. | Automations- und Konkurrenzgrenzen, Fehlerfälle und kontrollierter Neustart ohne doppelten Folgelauf. |
 | P9 | Abnahme des gebauten HPI, Korrekturen und Vereinfachung, Betriebs- und Abschlussdokumentation. | AT-01–AT-18 pro Nachweis ausgewiesen und Gesamtabnahme belegt. |
 

@@ -268,7 +268,7 @@
 .gretl-success { color: var(--dw-success-fg); background: var(--dw-success-bg); }
 .gretl-running { color: var(--dw-info-fg); background: var(--dw-info-bg); }
 .gretl-failure { color: var(--dw-error-fg); background: var(--dw-error-bg); }
-.gretl-unstable { color: var(--dw-warning-fg); background: var(--dw-warning-bg); }
+.gretl-unstable, .gretl-review { color: var(--dw-warning-fg); background: var(--dw-warning-bg); }
 
 .gretl-start {
   max-width: 640px;
@@ -333,6 +333,17 @@
 .gretl-run-section summary {
   cursor: pointer;
   font-weight: 600;
+}
+
+.gretl-review-form {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+}
+
+.gretl-review-form p {
+  margin: 0;
+  white-space: pre-wrap;
 }
 
 .gretl-flow, .gretl-files {

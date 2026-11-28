@@ -66,8 +66,8 @@ public final class Gretl implements RootAction {
         return HttpResponses.forwardToView(this, "index.jelly");
     }
 
-    public HttpResponse doRuns() {
-        return GretlRuns.list();
+    public HttpResponse doRuns(@QueryParameter boolean review) {
+        return GretlRuns.list(review);
     }
 
     public HttpResponse doRun(@QueryParameter String item, @QueryParameter int number) {
@@ -254,8 +254,9 @@ public final class Gretl implements RootAction {
             if (run.getTimeInMillis() < issuedAt) {
                 break;
             }
-            if (form.matches(run.getAction(GretlBuild.class))) {
-                return run.getQueueId();
+            var build = run.getAction(GretlBuild.class);
+            if (form.matches(build)) {
+                return build.initialQueueId(run);
             }
         }
         return -1;

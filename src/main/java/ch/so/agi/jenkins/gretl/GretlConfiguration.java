@@ -147,6 +147,11 @@ public final class GretlConfiguration extends GlobalConfiguration {
             if (!names.add(profile.getName())) {
                 throw new IllegalArgumentException("Doppeltes GRETL-Profil: " + profile.getName());
             }
+            if ((profile.getDatabaseUrl() == null) != (profile.getDatabaseCredentialsId() == null)) {
+                throw new IllegalArgumentException(
+                        "databaseUrl und databaseCredentialsId müssen im Profil " + profile.getName()
+                                + " gemeinsam gesetzt werden.");
+            }
         }
         this.profiles = new ArrayList<>(profiles);
         save();
@@ -157,6 +162,8 @@ public final class GretlConfiguration extends GlobalConfiguration {
         private final String nodeLabel;
         private final String image;
         private final List<String> branches;
+        private String databaseUrl;
+        private String databaseCredentialsId;
 
         @DataBoundConstructor
         public Profile(String name, String nodeLabel, String image, List<String> branches) {
@@ -186,6 +193,53 @@ public final class GretlConfiguration extends GlobalConfiguration {
 
         public String getImage() {
             return image;
+        }
+
+        public String getDatabaseUrl() {
+            return databaseUrl;
+        }
+
+        @DataBoundSetter
+        public void setDatabaseUrl(String databaseUrl) {
+            if (databaseUrl == null || databaseUrl.isBlank()) {
+                this.databaseUrl = null;
+                return;
+            }
+            String message = "databaseUrl benötigt eine PostgreSQL-JDBC-Adresse mit Host und Datenbank. "
+                    + "Als Option ist sslmode zulässig. Zugangsdaten kommen aus Jenkins Credentials.";
+            if (!databaseUrl.startsWith("jdbc:postgresql://")) {
+                throw new IllegalArgumentException(message);
+            }
+            URI address;
+            try {
+                address = URI.create(databaseUrl.substring("jdbc:".length()));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException(message);
+            }
+            String database = address.getRawPath();
+            String options = address.getRawQuery();
+            if (address.getHost() == null
+                    || address.getPort() == 0
+                    || address.getPort() > 65535
+                    || address.getRawUserInfo() != null
+                    || address.getRawFragment() != null
+                    || database == null
+                    || !database.matches("/[A-Za-z0-9_][A-Za-z0-9_.-]*")
+                    || (options != null && !options.matches("sslmode=(disable|allow|prefer|require|verify-ca|verify-full)"))) {
+                throw new IllegalArgumentException(message);
+            }
+            this.databaseUrl = databaseUrl;
+        }
+
+        public String getDatabaseCredentialsId() {
+            return databaseCredentialsId;
+        }
+
+        @DataBoundSetter
+        public void setDatabaseCredentialsId(String databaseCredentialsId) {
+            this.databaseCredentialsId = databaseCredentialsId == null || databaseCredentialsId.isBlank()
+                    ? null
+                    : databaseCredentialsId;
         }
     }
 }

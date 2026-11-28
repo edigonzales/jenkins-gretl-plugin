@@ -1,21 +1,28 @@
 package ch.so.agi.jenkins.gretl;
 
 import hudson.Functions;
+import hudson.Util;
 import hudson.model.Cause;
+import hudson.model.Failure;
 import hudson.model.Item;
 import hudson.model.Queue;
 import hudson.model.Result;
 import hudson.model.Run;
 import hudson.util.HttpResponses;
 import hudson.util.RunList;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Set;
+import java.util.concurrent.TimeoutException;
+import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.workflow.actions.LabelAction;
 import org.jenkinsci.plugins.workflow.graph.BlockEndNode;
@@ -27,28 +34,43 @@ import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.jenkinsci.plugins.workflow.steps.FlowInterruptedException;
 import org.jenkinsci.plugins.workflow.support.steps.ExecutorStepExecution.PlaceholderTask;
+import org.jenkinsci.plugins.workflow.support.steps.input.InputAction;
+import org.jenkinsci.plugins.workflow.support.steps.input.InputStepExecution;
 import org.kohsuke.stapler.HttpResponse;
 import org.springframework.security.access.AccessDeniedException;
 
 final class GretlRuns {
     private static final int DISPLAY_RUNS = 50;
+    private static final Logger LOG = Logger.getLogger(GretlRuns.class.getName());
+    private static final Pattern REVIEW_ID = Pattern.compile("GretlReview([1-9][0-9]?)Round[1-9][0-9]*");
 
     private GretlRuns() {}
 
-    static HttpResponse list() {
+    static HttpResponse list(boolean reviewOnly) {
         var jenkins = Jenkins.get();
         jenkins.checkPermission(Jenkins.READ);
         var readableJobs = jenkins.getAllItems(WorkflowJob.class).stream()
                 .filter(GretlRuns::readable)
                 .toList();
-        Queue.Item[] queue = jenkins.getQueue().getItems();
+        Queue.Item[] queue = reviewOnly ? new Queue.Item[0] : jenkins.getQueue().getItems();
         var waitingByRun = waitingReasons(queue);
-        var runs = RunList.fromJobs(readableJobs).stream()
-                .filter(run -> run.getAction(GretlBuild.class) != null)
-                .limit(DISPLAY_RUNS + 1L)
-                .toList();
-        var startedIds = runs.stream().map(WorkflowRun::getQueueId).collect(Collectors.toSet());
+        Set<Long> startedIds = new HashSet<>();
         List<Map<String, Object>> rows = new ArrayList<>();
+        for (WorkflowRun run : RunList.fromJobs(readableJobs)) {
+            var build = run.getAction(GretlBuild.class);
+            if (build == null) {
+                continue;
+            }
+            boolean reviewing = run.isBuilding() && pendingInput(run) != null;
+            if (reviewOnly && !reviewing) {
+                continue;
+            }
+            rows.add(runRow(run, build, waitingByRun.get(run.getExternalizableId()), reviewing));
+            startedIds.add(build.initialQueueId(run));
+            if (rows.size() > DISPLAY_RUNS) {
+                break;
+            }
+        }
         for (Queue.Item entry : queue) {
             if (entry.task instanceof WorkflowJob job && !startedIds.contains(entry.getId()) && readable(job)) {
                 var build = entry.getAction(GretlBuild.class);
@@ -65,9 +87,6 @@ final class GretlRuns {
                 }
             }
         }
-        runs.stream()
-                .map(run -> runRow(run, run.getAction(GretlBuild.class), waitingByRun.get(run.getExternalizableId())))
-                .forEach(rows::add);
         rows.sort(Comparator.<Map<String, Object>>comparingLong(row -> (long) row.get("start")).reversed());
         return HttpResponses.okJSON(Map.of(
                 "runs", rows.stream().limit(DISPLAY_RUNS).toList(), "limited", rows.size() > DISPLAY_RUNS));
@@ -98,7 +117,11 @@ final class GretlRuns {
         }
 
         String waiting = waitingReasons(jenkins.getQueue().getItems()).get(run.getExternalizableId());
-        var data = runRow(run, build, waiting);
+        var input = run.isBuilding() ? pendingInput(run) : null;
+        var data = runRow(run, build, waiting, input != null);
+        if (input != null) {
+            data.put("approval", approval(run, build, input));
+        }
         data.put("revision", build.getRevision());
         data.put("image", build.getImage());
         data.put("pluginVersion", build.getPluginVersion());
@@ -131,10 +154,11 @@ final class GretlRuns {
                 "start", start, "status", status, "trigger", trigger));
     }
 
-    private static Map<String, Object> runRow(WorkflowRun run, GretlBuild build, String waiting) {
+    private static Map<String, Object> runRow(WorkflowRun run, GretlBuild build, String waiting, boolean reviewing) {
         Result result = run.getResult();
         boolean building = run.isBuilding();
-        String status = building && waiting != null ? "QUEUED"
+        String status = building && reviewing ? "REVIEW"
+                : building && waiting != null ? "QUEUED"
                 : building || result == null ? "RUNNING" : result.toString();
         var job = run.getParent();
         var row = row(job, build, run.getStartTimeInMillis(), status, run.getCauses());
@@ -149,6 +173,57 @@ final class GretlRuns {
             row.put("cancelUrl", run.getUrl() + "stop");
         }
         return row;
+    }
+
+    private static InputStepExecution pendingInput(WorkflowRun run) {
+        var action = run.getAction(InputAction.class);
+        if (action != null) {
+            try {
+                return action.getExecutions().stream()
+                        .filter(input -> REVIEW_ID.matcher(input.getId()).matches())
+                        .findFirst().orElse(null);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (TimeoutException e) {
+                LOG.fine(() -> "Jenkins lädt die Freigabe für " + run.getExternalizableId());
+            }
+        }
+        return null;
+    }
+
+    private static Map<String, Object> approval(WorkflowRun run, GretlBuild build, InputStepExecution execution) {
+        var input = execution.getInput();
+        var path = run.getUrl() + "input/" + Util.rawEncode(execution.getId()) + "/";
+        var parameters = input.getParameters();
+        boolean canProceed = false;
+        try {
+            execution.preSubmissionCheck();
+            canProceed = true;
+        } catch (Failure | IOException e) {
+            // The native input endpoint verifies the submitter again when handling a decision.
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        Map<String, Object> approval = new LinkedHashMap<>(Map.of(
+                "id", execution.getId(),
+                "message", input.getMessage(),
+                "submitters", input.getSubmitter(),
+                "repeat", parameters.stream().anyMatch(parameter -> parameter.getName().equals("gretlDecision")),
+                "comment", parameters.stream().anyMatch(parameter -> parameter.getName().equals("gretlComment")),
+                "proceedUrl", path + (parameters.isEmpty() ? "proceedEmpty" : "proceed"),
+                "abortUrl", path + "abort",
+                "canProceed", canProceed,
+                "canAbort", canProceed || !Jenkins.get().isUseSecurity() || run.getParent().hasPermission(Item.CANCEL)));
+        var id = REVIEW_ID.matcher(execution.getId());
+        if (id.matches() && build.getDefinition().get("steps") instanceof List<?> steps) {
+            int stepIndex = Integer.parseInt(id.group(1)) - 1;
+            if (stepIndex < steps.size() && steps.get(stepIndex) instanceof Map<?, ?> step
+                    && step.get("review") instanceof Map<?, ?> review
+                    && review.get("timeoutSeconds") instanceof Integer seconds) {
+                approval.put("timeoutSeconds", seconds);
+            }
+        }
+        return approval;
     }
 
     private static Map<String, String> waitingReasons(Queue.Item[] queue) {

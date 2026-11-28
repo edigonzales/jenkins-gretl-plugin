@@ -1,0 +1,31 @@
+import ch.so.agi.gretl.tasks.Gzip
+
+apply plugin: 'ch.so.agi.gretl'
+
+def state = file('build/state.txt')
+def finalText = file('build/released.txt')
+
+tasks.register('createState') {
+    doLast {
+        state.parentFile.mkdirs()
+        state.setText(file('input.txt').getText('UTF-8'), 'UTF-8')
+    }
+}
+
+tasks.register('prepareReview', Gzip) {
+    dependsOn 'createState'
+    dataFile = state
+    gzipFile = file('build/review.txt.gz')
+}
+
+tasks.register('releaseState') {
+    doLast {
+        finalText.setText(state.getText('UTF-8') + 'Freigabe verbindlich.\n', 'UTF-8')
+    }
+}
+
+tasks.register('finishReview', Gzip) {
+    dependsOn 'releaseState'
+    dataFile = finalText
+    gzipFile = file('build/result.txt.gz')
+}

@@ -1,0 +1,24 @@
+version: 1
+name: Prüfstand erneut prüfen
+description: Ergänzt bei jeder erneuten Prüfung eine Runde und publiziert den bestätigten Prüfstand.
+tags: [Datei, Freigabe]
+nodeLabel: demo-gretl3
+profile: gretl3
+timeoutMinutes: 15
+steps:
+  - name: Erste Prüfrunde vorbereiten
+    task: prepareReview
+  - name: Prüfstand freigeben
+    review:
+      message: Prüfe den Prüfstand. Du kannst ihn freigeben oder die Prüfung wiederholen.
+      submitters: [demo-review]
+      timeoutSeconds: 480
+      comment: true
+      artifacts: [build/review.txt.gz]
+      checkpoint: [build/state.txt]
+      repeat:
+        - name: Neue Prüfrunde vorbereiten
+          task: repeatReview
+  - name: Prüfrunden publizieren
+    task: finishReview
+artifacts: [build/result.txt.gz]

@@ -59,6 +59,22 @@ jenkins:
         numExecutors: 1
         remoteFS: /work
         launcher: inbound
+    - permanent:
+        name: gretl3-alt
+        labelString: demo-gretl3
+        mode: EXCLUSIVE
+        numExecutors: 1
+        remoteFS: /work
+        launcher: inbound
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: demo-processing
+              username: demo
+              password: demo
 unclassified:
   location:
     url: http://localhost:18080/jenkins/
@@ -74,3 +90,9 @@ unclassified:
         branches: [main, feature/branch-only]
         nodeLabel: demo-gretl3
         image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
+      - name: gretl3-db
+        branches: [main]
+        nodeLabel: demo-gretl3
+        image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
+        databaseUrl: jdbc:postgresql://postgis:5432/processing
+        databaseCredentialsId: demo-processing

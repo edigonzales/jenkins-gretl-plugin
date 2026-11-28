@@ -147,6 +147,7 @@ function jobRow(job, branch) {
 const statusNames = {
   RUNNING: "Läuft",
   QUEUED: "Wartet",
+  REVIEW: "Freigabe erforderlich",
   SUCCESS: "Erfolgreich",
   FAILURE: "Fehlgeschlagen",
   ABORTED: "Abgebrochen",
@@ -181,17 +182,23 @@ function cancelAction(path, label) {
 }
 
 async function showExecutions() {
-  const {data} = await read(new URL("runs", plugin));
+  const onlyReview = pageParameters.get("review") === "true";
+  const endpoint = new URL("runs", plugin);
+  if (onlyReview) endpoint.searchParams.set("review", "true");
+  const {data} = await read(endpoint);
   const queued = /^[0-9]+$/.test(pageParameters.get("queued") || "");
   if (queued) {
     announce("Job wurde eingereiht.");
   } else if (data.runs.length === 0) {
-    announce("Es sind keine Ausführungen sichtbar.");
+    announce(onlyReview ? "Es warten keine sichtbaren Ausführungen auf eine Freigabe." : "Es sind keine Ausführungen sichtbar.");
   } else {
     announce(data.limited ? "Die neuesten 50 Ausführungen werden angezeigt." : "");
   }
   const toolbar = element("div", "", "gretl-toolbar");
-  toolbar.append(link("Aktualisieren", viewURL("executions"), "gretl-button gretl-secondary"));
+  const filter = link(onlyReview ? "Alle Ausführungen" : "Freigabe erforderlich",
+    viewURL("executions", onlyReview ? {} : {review: "true"}), "gretl-button gretl-secondary");
+  toolbar.append(filter, link("Aktualisieren", viewURL("executions", onlyReview ? {review: "true"} : {}),
+    "gretl-button gretl-secondary"));
   content.replaceChildren(toolbar);
   if (data.runs.length === 0) return;
   const scroll = element("div", "", "gretl-scroll");
@@ -373,6 +380,60 @@ function stepList(stages) {
   return list;
 }
 
+function reviewForm(approval) {
+  const box = element("div", "", "gretl-review-form");
+  box.append(element("p", approval.message));
+  const fields = [["Freigabeberechtigte", approval.submitters.split(",").join(", ")]];
+  if (approval.timeoutSeconds) {
+    const seconds = approval.timeoutSeconds;
+    const minutes = seconds % 60 === 0;
+    const duration = new Intl.NumberFormat("de-CH", {style: "unit", unit: minutes ? "minute" : "second", unitDisplay: "long"});
+    fields.push(["Frist je Prüfrunde", duration.format(minutes ? seconds / 60 : seconds)]);
+  }
+  box.append(metadata(fields));
+  if (!approval.canAbort && !approval.canProceed) {
+    box.append(element("p", "Du kannst diesen Lauf ansehen. Die Entscheidung liegt bei den Freigabeberechtigten."));
+    return box;
+  }
+  const actions = element("div", "", "gretl-actions");
+  const comment = element("input");
+  comment.type = "text";
+  comment.id = `comment-${approval.id}`;
+  if (approval.canProceed && approval.comment) box.append(field("Kommentar", comment));
+  function action(label, decision, style = "") {
+    const button = element("button", label, `gretl-button ${style}`);
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      const buttons = actions.querySelectorAll("button");
+      buttons.forEach(control => { control.disabled = true; });
+      try {
+        const crumb = await read(new URL("crumbIssuer/api/json", root));
+        const abort = decision === "abort";
+        const parameters = [];
+        if (!abort && approval.repeat) parameters.push({name: "gretlDecision", value: decision});
+        if (!abort && approval.comment) parameters.push({name: "gretlComment", value: comment.value});
+        const body = parameters.length ? new URLSearchParams({json: JSON.stringify({parameter: parameters})}) : undefined;
+        const response = await fetch(new URL(abort ? approval.abortUrl : approval.proceedUrl, root), {
+          method: "POST", headers: {[crumb.crumbRequestField]: crumb.crumb}, body,
+        });
+        if (!response.ok) throw new Error("Jenkins hat die Entscheidung abgelehnt. Prüfe den aktuellen Laufstatus.");
+        announce("Jenkins hat die Entscheidung entgegengenommen.");
+      } catch (error) {
+        announce(error.message, true);
+        buttons.forEach(control => { control.disabled = false; });
+      }
+    });
+    actions.append(button);
+  }
+  if (approval.canProceed) {
+    action("Freigeben", "approve");
+    if (approval.repeat) action("Erneut prüfen", "repeat", "gretl-secondary");
+  }
+  if (approval.canAbort) action("Abbrechen", "abort", "gretl-danger");
+  box.append(actions);
+  return box;
+}
+
 function runOverview(data) {
   const overview = element("div", "", "gretl-run");
   const summary = element("div", "", "gretl-run-summary");
@@ -396,6 +457,7 @@ function runOverview(data) {
   }
   overview.append(runSection("Ergebnisse", files.children.length
     ? files : element("p", "Es sind keine Ergebnisdateien verfügbar.")));
+  if (data.approval) overview.append(runSection("Freigabe", reviewForm(data.approval)));
   if (data.parameters.length) {
     const values = metadata(data.parameters.map(parameter => [parameter.label, parameter.value]));
     values.classList.add("gretl-values");
@@ -513,7 +575,7 @@ async function showRun() {
   document.getElementById("gretl-title").textContent = `${data.name} #${data.number}`;
   content.replaceChildren(overview, logViewer(data), technicalDetails(data));
   announce("");
-  const active = status => status === "RUNNING" || status === "QUEUED";
+  const active = status => ["RUNNING", "QUEUED", "REVIEW"].includes(status);
   let displayed = JSON.stringify(data);
 
   async function refresh() {

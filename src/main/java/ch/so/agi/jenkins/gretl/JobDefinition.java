@@ -20,6 +20,7 @@ import java.io.InputStream;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -35,6 +36,8 @@ final class JobDefinition {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final Schema SCHEMA = loadSchema();
     private static final int DEFAULT_TIMEOUT = loadTimeout();
+    private static final Set<String> DATABASE_PROPERTIES =
+            Set.of("dburiprocessing", "dbuserprocessing", "dbpwdprocessing");
 
     private JobDefinition() {}
 
@@ -72,12 +75,9 @@ final class JobDefinition {
             var first = errors.get(0);
             throw error(path, first.getInstanceLocation().toString(), first.getMessage());
         }
-        Set<String> stepNames = new HashSet<>();
+        checkStepNames(path, "steps", definition.get("steps"));
         for (JsonNode step : definition.get("steps")) {
-            String name = step.get("name").asText();
-            if (!stepNames.add(name)) {
-                throw error(path, "steps", "Der Schrittname „" + name + "“ kommt mehrfach vor.");
-            }
+            checkStepNames(path, "steps.review.repeat", step.path("review").path("repeat"));
         }
         JobInputs.checkSchema(path, definition);
         return definition;
@@ -97,6 +97,16 @@ final class JobDefinition {
                     throw error(path, "profile", "Das Profil „" + name + "“ ist für diesen Branch nicht zugelassen.");
                 }
                 if (profile.getNodeLabel().equals(label)) {
+                    if (profile.getDatabaseUrl() != null) {
+                        for (JsonNode parameter : definition.path("parameters")) {
+                            for (String field : List.of("property", "originalNameProperty")) {
+                                String property = parameter.path(field).asText().toLowerCase(Locale.ROOT);
+                                if (DATABASE_PROPERTIES.contains(property)) {
+                                    throw error(path, "parameters." + field, "Die Property ist für die Datenbank reserviert.");
+                                }
+                            }
+                        }
+                    }
                     return profile;
                 }
                 throw error(path, "nodeLabel", "Das Label „" + label + "“ ist für das Profil „" + name + "“ nicht zugelassen.");
@@ -107,6 +117,16 @@ final class JobDefinition {
 
     static int timeout(JsonNode definition) {
         return definition.path("timeoutMinutes").asInt(DEFAULT_TIMEOUT);
+    }
+
+    private static void checkStepNames(String path, String field, JsonNode steps) {
+        Set<String> names = new HashSet<>();
+        for (JsonNode step : steps) {
+            String name = step.get("name").asText();
+            if (!names.add(name)) {
+                throw error(path, field, "Der Schrittname „" + name + "“ kommt mehrfach vor.");
+            }
+        }
     }
 
     static IllegalArgumentException error(String path, String field, String reason) {

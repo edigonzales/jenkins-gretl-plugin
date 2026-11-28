@@ -2,7 +2,7 @@ import jenkins.model.Jenkins
 import jenkins.slaves.JnlpAgentReceiver
 
 // These secret volumes belong to the disposable Compose controller and agents.
-['gretl2', 'gretl3'].each { name ->
+['gretl2', 'gretl3', 'gretl3-alt'].each { name ->
     assert Jenkins.get().getNode(name) != null
     def directory = new File("/agent-secrets/${name}")
     def temporary = new File(directory, 'secret.new')
