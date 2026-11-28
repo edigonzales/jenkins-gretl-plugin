@@ -37,6 +37,9 @@
   --dw-warning-bg: #fff4db;
   --dw-error-fg: #b42318;
   --dw-error-bg: #fef3f2;
+  --dw-danger-bg: #b42318;
+  --dw-danger-bg-hover: #912018;
+  --dw-danger-fg: #fff;
   --dw-disabled-bg: #eceff2;
   --dw-disabled-text: #626d79;
   --dw-radius-control: 4px;
@@ -293,4 +296,91 @@
   font-size: .875rem;
   font-weight: 400;
   color: var(--dw-text-secondary);
+}
+
+.gretl .gretl-danger {
+  border-color: var(--dw-danger-bg);
+  background: var(--dw-surface);
+  color: var(--dw-danger-bg);
+}
+
+.gretl .gretl-danger:hover {
+  background: var(--dw-danger-bg-hover);
+  color: var(--dw-danger-fg);
+}
+
+.gretl-run-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.gretl-run-summary .gretl-metadata {
+  margin-top: 8px;
+}
+
+.gretl-run-section {
+  margin: 0 0 24px;
+}
+
+.gretl-run-section h2, .gretl-run-section summary {
+  margin-bottom: 8px;
+}
+
+.gretl-run-section summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.gretl-flow, .gretl-files {
+  display: grid;
+  gap: 8px;
+  margin-block: 0;
+  padding-inline-start: 24px;
+}
+
+.gretl-flow .gretl-status {
+  margin-inline-start: 8px;
+}
+
+.gretl-metadata.gretl-values {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 4fr);
+  gap: 8px 12px;
+}
+
+.gretl-values dd {
+  white-space: pre-wrap;
+}
+
+.gretl-log {
+  min-height: 120px;
+  max-height: 440px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 12px;
+  border: 1px solid var(--dw-border-subtle);
+  border-radius: var(--dw-radius-control);
+  background: var(--dw-surface-subtle);
+  color: var(--dw-text);
+  font-size: .875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gretl-log mark {
+  background: var(--dw-warning-bg);
+  color: var(--dw-warning-fg);
+}
+
+.gretl-queued {
+  background: var(--dw-warning-bg);
+  color: var(--dw-warning-fg);
+}
+
+@media (max-width: 480px) {
+  .gretl-metadata.gretl-values { grid-template-columns: minmax(0, 1fr); }
 }

@@ -39,12 +39,17 @@ async function read(url, options) {
     const title = new DOMParser().parseFromString(body, "text/html").querySelector("title")?.textContent;
     const plain = response.status === 400 && response.headers.get("content-type")?.startsWith("text/plain");
     const message = plain ? body.trim().slice(0, 1000) : title?.replace(/ - Jenkins$/, "").trim();
-    throw new Error(message || "Die Anfrage an Jenkins ist fehlgeschlagen.");
+    throw Object.assign(new Error(message || "Die Anfrage an Jenkins ist fehlgeschlagen."),
+      {status: response.status});
   }
   return response.json();
 }
 
 let nextFieldId = 0;
+
+function retryable(error) {
+  return error instanceof TypeError || error.status >= 500 || error.status === 429;
+}
 
 function field(title, control, className = "") {
   const row = element("div", "", `gretl-field ${className}`);
@@ -141,12 +146,39 @@ function jobRow(job, branch) {
 
 const statusNames = {
   RUNNING: "Läuft",
+  QUEUED: "Wartet",
   SUCCESS: "Erfolgreich",
   FAILURE: "Fehlgeschlagen",
   ABORTED: "Abgebrochen",
   UNSTABLE: "Mit Warnungen",
   NOT_BUILT: "Übersprungen",
 };
+
+function statusLabel(status) {
+  return element("span", statusNames[status] || status, `gretl-status gretl-${status.toLowerCase()}`);
+}
+
+function cancelAction(path, label) {
+  const button = element("button", label, "gretl-button gretl-danger");
+  button.type = "button";
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      const crumb = await read(new URL("crumbIssuer/api/json", root));
+      const response = await fetch(new URL(path, root), {
+        method: "POST",
+        headers: {[crumb.crumbRequestField]: crumb.crumb},
+      });
+      if (!response.ok) throw new Error("Jenkins hat den Abbruch abgelehnt.");
+      announce("Abbruch angefordert.");
+      window.setTimeout(() => window.location.reload(), 500);
+    } catch (error) {
+      announce(error.message, true);
+      button.disabled = false;
+    }
+  });
+  return button;
+}
 
 async function showExecutions() {
   const {data} = await read(new URL("runs", plugin));
@@ -177,14 +209,22 @@ async function showExecutions() {
   for (const run of data.runs) {
     const row = body.insertRow();
     row.insertCell().append(element("strong", run.name), metadata([["Branch", run.branch]]));
-    row.insertCell().textContent = `#${run.number}`;
+    row.insertCell().textContent = run.number === undefined ? "–" : `#${run.number}`;
     const time = element("time", date.format(run.start));
     time.dateTime = new Date(run.start).toISOString();
     row.insertCell().append(time);
     row.insertCell().textContent = run.trigger;
-    row.insertCell().append(element("span", statusNames[run.status] || run.status,
-      `gretl-status gretl-${run.status.toLowerCase()}`));
-    row.insertCell().append(link("Lauf öffnen", new URL(run.url, root)));
+    const state = row.insertCell();
+    state.append(statusLabel(run.status));
+    if (run.status === "QUEUED" && run.queueReason) {
+      state.append(element("p", run.queueReason, "gretl-hint"));
+    }
+    const action = row.insertCell();
+    if (run.number !== undefined) {
+      action.append(link("Lauf öffnen", viewURL("run", {item: run.item, number: run.number})));
+    } else if (run.canCancel && run.cancelUrl) {
+      action.append(cancelAction(run.cancelUrl, "Abbrechen"));
+    }
   }
   scroll.append(table);
   content.append(scroll);
@@ -316,5 +356,183 @@ async function showStart() {
   });
 }
 
-const views = {jobs: showJobs, executions: showExecutions, start: showStart};
+function runSection(title, child) {
+  const section = element("section", "", "gretl-run-section");
+  section.append(element("h2", title), child);
+  return section;
+}
+
+function stepList(stages) {
+  if (!stages.length) return element("p", "Die Verarbeitung hat noch keinen Schritt erreicht.");
+  const list = element("ol", "", "gretl-flow");
+  for (const stage of stages) {
+    const item = element("li");
+    item.append(element("span", stage.name), statusLabel(stage.status));
+    list.append(item);
+  }
+  return list;
+}
+
+function runOverview(data) {
+  const overview = element("div", "", "gretl-run");
+  const summary = element("div", "", "gretl-run-summary");
+  const state = element("div");
+  state.append(statusLabel(data.status),
+    metadata([["Branch", data.branch], ["Auslöser", data.trigger],
+      ["Start", new Intl.DateTimeFormat("de-CH", {dateStyle: "short", timeStyle: "short"}).format(data.start)]]));
+  if (data.queueReason) state.append(element("p", data.queueReason));
+  if (data.status === "FAILURE") state.append(element("p", "Die Ursache findest du im Log."));
+  summary.append(state);
+  if (data.canCancel && data.cancelUrl) summary.append(cancelAction(data.cancelUrl, "Lauf abbrechen"));
+  overview.append(summary, runSection("Ablauf", stepList(data.stages)));
+
+  const files = element("ul", "", "gretl-files");
+  for (const artifact of data.artifacts) {
+    const item = element("li");
+    const download = link(artifact.name, new URL(artifact.url, root));
+    download.download = "";
+    item.append(download);
+    files.append(item);
+  }
+  overview.append(runSection("Ergebnisse", files.children.length
+    ? files : element("p", "Es sind keine Ergebnisdateien verfügbar.")));
+  if (data.parameters.length) {
+    const values = metadata(data.parameters.map(parameter => [parameter.label, parameter.value]));
+    values.classList.add("gretl-values");
+    overview.append(runSection("Parameter", values));
+  }
+  return overview;
+}
+
+function technicalDetails(data) {
+  const technical = element("details", "", "gretl-run-section");
+  const values = metadata([["Git-Commit", data.revision], ["GRETL-Image", data.image],
+    ["Plugin-Version", data.pluginVersion], ["Jenkins-Item", data.item]]);
+  values.classList.add("gretl-values");
+  technical.append(element("summary", "Technische Details"), values,
+    link("Nativer Jenkins-Lauf", new URL(data.url, root)));
+  return technical;
+}
+
+function logViewer(data) {
+  const maxText = 100_000;
+  const toolbar = element("div", "", "gretl-toolbar");
+  const search = element("input");
+  search.type = "search";
+  toolbar.append(field("Suche im geladenen Log", search, "gretl-search"));
+  const download = link("Vollständiges Log herunterladen", new URL(data.downloadUrl, root),
+    "gretl-button gretl-secondary");
+  download.download = `gretl-${data.number}.log`;
+  toolbar.append(download);
+  const box = element("div");
+  const notice = element("p", "Log wird geladen …", "gretl-hint");
+  notice.setAttribute("role", "status");
+  const pre = element("pre", "", "gretl-log");
+  pre.tabIndex = 0;
+  pre.setAttribute("aria-label", "Logausgabe");
+  box.append(toolbar, notice, pre);
+  let cursor = 0;
+  let text = "";
+  let partialLine = "";
+  let clipped = false;
+
+  function paint() {
+    const needle = search.value;
+    const clippedNote = clipped ? " Letzte 100 000 Zeichen geladen." : "";
+    if (!needle) {
+      pre.textContent = text;
+      notice.textContent = (text ? "" : "Es sind keine Logzeilen sichtbar.") + clippedNote;
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    let rendered = 0;
+    let matches = 0;
+    for (let index = text.indexOf(needle); index >= 0 && matches < 500; index = text.indexOf(needle, rendered)) {
+      fragment.append(document.createTextNode(text.slice(rendered, index)), element("mark", needle));
+      matches++;
+      rendered = index + needle.length;
+    }
+    fragment.append(document.createTextNode(text.slice(rendered)));
+    pre.replaceChildren(fragment);
+    notice.textContent = (matches >= 500 ? "Mindestens 500 Treffer." : `${matches} Treffer.`) + clippedNote;
+    pre.querySelector("mark")?.scrollIntoView({block: "nearest"});
+  }
+
+  async function update() {
+    const endpoint = new URL(data.logUrl, root);
+    endpoint.searchParams.set("start", String(cursor));
+    const response = await fetch(endpoint);
+    if (!response.ok || !response.headers.get("Content-Type")?.startsWith("text/plain")) {
+      throw Object.assign(new Error("Das Log konnte nicht geladen werden."), {status: response.status});
+    }
+    const more = response.headers.get("X-More-Data") === "true";
+    const position = response.headers.get("X-Text-Size");
+    if (position !== null && /^\d+$/.test(position)) {
+      cursor = Number(position);
+    } else if (more) {
+      throw new Error("Jenkins hat keine Logposition geliefert.");
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let next;
+    do {
+      next = await reader.read();
+      const raw = partialLine + decoder.decode(next.value, {stream: !next.done});
+      const end = next.done && !more ? raw.length : raw.lastIndexOf("\n") + 1;
+      const chunk = raw.slice(0, end)
+        .replace(/\x1b\[8mha:\/\/\/\/[A-Za-z0-9+/=]+\x1b\[0m/g, "")
+        .replace(/\r\n/g, "\n");
+      partialLine = raw.slice(end).slice(-maxText);
+      if (text.length + chunk.length > maxText || raw.length - end > maxText) clipped = true;
+      text = (text + chunk).slice(-maxText);
+    } while (!next.done);
+    notice.classList.remove("gretl-error");
+    paint();
+    if (more) window.setTimeout(poll, 1000);
+  }
+
+  function poll() {
+    update().catch(error => {
+      notice.textContent = error.message;
+      notice.classList.add("gretl-error");
+      if (retryable(error)) window.setTimeout(poll, 3000);
+    });
+  }
+
+  search.addEventListener("input", paint);
+  poll();
+  return runSection("Log", box);
+}
+
+async function showRun() {
+  const endpoint = new URL("run", plugin);
+  for (const key of ["item", "number"]) endpoint.searchParams.set(key, pageParameters.get(key) || "");
+  const {data} = await read(endpoint);
+  const overview = document.createElement("div");
+  overview.append(runOverview(data));
+  document.getElementById("gretl-title").textContent = `${data.name} #${data.number}`;
+  content.replaceChildren(overview, logViewer(data), technicalDetails(data));
+  announce("");
+  const active = status => status === "RUNNING" || status === "QUEUED";
+  let displayed = JSON.stringify(data);
+
+  async function refresh() {
+    try {
+      const {data: updated} = await read(endpoint);
+      const next = JSON.stringify(updated);
+      if (next !== displayed) {
+        overview.replaceChildren(runOverview(updated));
+        displayed = next;
+      }
+      if (active(updated.status)) window.setTimeout(refresh, 2000);
+    } catch (error) {
+      announce(error.message, true);
+      if (retryable(error)) window.setTimeout(refresh, 3000);
+    }
+  }
+
+  if (active(data.status)) window.setTimeout(refresh, 2000);
+}
+
+const views = {jobs: showJobs, executions: showExecutions, start: showStart, run: showRun};
 views[gretl.dataset.view]().catch(error => announce(error.message, true));

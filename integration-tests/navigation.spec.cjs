@@ -1,5 +1,7 @@
 const {test, expect} = require("@playwright/test");
 const {gunzipSync} = require("node:zlib");
+const {execFileSync} = require("node:child_process");
+const path = require("node:path");
 
 const jenkins = new URL((process.env.GRETL_TEST_URL || "http://localhost:18080/jenkins").replace(/\/$/, "") + "/");
 if (jenkins.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(jenkins.hostname)) {
@@ -15,14 +17,18 @@ async function signIn(page, user) {
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
 }
 
-async function successfulRun(page) {
+async function queuedRunUrl(page) {
   const queueId = new URL(page.url()).searchParams.get("queued");
   const queueURL = new URL('queue/item/' + queueId + '/api/json', jenkins);
   await expect.poll(async () => {
     const response = await page.request.get(queueURL.href);
     return response.ok() ? (await response.json()).executable?.url : "";
   }, {timeout: 20_000}).toBeTruthy();
-  const runURL = (await (await page.request.get(queueURL.href)).json()).executable.url;
+  return (await (await page.request.get(queueURL.href)).json()).executable.url;
+}
+
+async function successfulRun(page) {
+  const runURL = await queuedRunUrl(page);
   await expect.poll(async () => {
     const response = await page.request.get(runURL + "api/json");
     return (await response.json()).result;
@@ -69,16 +75,52 @@ test("Jobkatalog, Start und Ausführungen unter einem Kontextpfad", async ({page
   await job.getByRole("link", {name: "Job starten"}).click();
   await expect(page.getByRole("heading", {name: "Job starten", exact: true})).toBeVisible();
   await expect(page.getByText("Textdatei im Feature-Branch komprimieren")).toBeVisible();
-  await page.getByRole("button", {name: "Job starten"}).click();
-  await expect(page).toHaveURL(/view=executions&queued=[0-9]+/);
-  const runURL = await successfulRun(page);
-  await page.reload({waitUntil: "domcontentloaded"});
+  const compose = (...args) => execFileSync("docker", ["compose", ...args], {
+    cwd: path.join(__dirname, ".."), stdio: "ignore",
+  });
+  compose("stop", "gretl3");
+  let runURL, detail, number;
+  try {
+    await page.getByRole("button", {name: "Job starten"}).click();
+    await expect(page).toHaveURL(/view=executions&queued=[0-9]+/);
+    runURL = await queuedRunUrl(page);
+    const ids = new URL(runURL).pathname.split("/").filter(Boolean).slice(-2);
+    number = ids[1];
+    detail = new URL(app);
+    detail.search = new URLSearchParams({view: "run", item: ids[0], number}).toString();
+    let logRequests = 0;
+    await page.route("**/logText/progressiveText?*", route => {
+      if (++logRequests === 1) return route.fulfill({status: 503, body: "temporarily unavailable"});
+      return route.continue();
+    });
+    await page.goto(detail.href, {waitUntil: "domcontentloaded"});
+    await expect(page.getByRole("heading", {name: "Textdatei im Feature-Branch komprimieren #" + number})).toBeVisible();
+    await expect(page.locator(".gretl-run-summary .gretl-status")).toHaveText("Wartet", {timeout: 15_000});
+  } finally {
+    compose("start", "gretl3");
+  }
+  const state = page.locator(".gretl-run-summary .gretl-status");
+  await expect(state).toHaveText("Läuft", {timeout: 25_000});
+  await expect(state).toHaveText("Erfolgreich", {timeout: 75_000});
+  await expect(page.getByRole("heading", {name: "Ablauf", exact: true})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Ergebnisse", exact: true})).toBeVisible();
+  await expect(page.getByRole("link", {name: /result\.txt\.gz/})).toBeVisible();
+  await expect(page.getByLabel("Logausgabe")).toContainText("BUILD SUCCESSFUL");
+  await expect(page.getByLabel("Logausgabe")).not.toContainText("ha:////");
+  await page.getByRole("searchbox", {name: "Suche im geladenen Log"}).fill("BUILD SUCCESSFUL");
+  await expect(page.locator(".gretl-log mark")).toHaveText("BUILD SUCCESSFUL");
+  await expect(page.getByRole("link", {name: "Vollständiges Log herunterladen"})).toHaveAttribute("href", runURL + "consoleText");
+  await page.getByText("Technische Details", {exact: true}).click();
+  await expect(page.getByText("Git-Commit", {exact: true})).toBeVisible();
+  await page.screenshot({path: testInfo.outputPath("laufdetail.png")});
+  await page.getByRole("link", {name: "Ausführungen"}).click();
   await expect(page.getByRole("heading", {name: "Ausführungen", exact: true})).toBeVisible();
   await expect(page.getByRole("link", {name: "Ausführungen"})).toHaveAttribute("aria-current", "page");
-  const row = page.getByRole("row").filter({has: page.locator(`a[href="${runURL}"]`)});
+  const row = page.getByRole("row").filter({has: page.locator('a[href="' + detail.href + '"]')});
   await expect(row).toContainText("Erfolgreich");
   await expect(row).toContainText("Manuell");
   await page.screenshot({path: testInfo.outputPath("ausfuehrungen.png")});
+
 });
 
 test("Rechte, schmale Ansicht, Textvergrösserung und CSS-Grenze", async ({page}, testInfo) => {

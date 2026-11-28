@@ -14,14 +14,15 @@
             </j:if>
           </div>
           <nav class="gretl-navigation" aria-label="GRETL">
-            <a href="${rootURL}/gretl/" aria-current="${view == 'executions' ? 'false' : 'page'}">Jobs</a>
-            <a href="${rootURL}/gretl/?view=executions" aria-current="${view == 'executions' ? 'page' : 'false'}">Ausführungen</a>
+            <a href="${rootURL}/gretl/" aria-current="${(view == 'executions' or view == 'run') ? 'false' : 'page'}">Jobs</a>
+            <a href="${rootURL}/gretl/?view=executions" aria-current="${(view == 'executions' or view == 'run') ? 'page' : 'false'}">Ausführungen</a>
           </nav>
         </header>
         <section aria-labelledby="gretl-title" class="gretl-page">
           <j:choose>
             <j:when test="${view == 'executions'}"><h1 id="gretl-title">Ausführungen</h1></j:when>
             <j:when test="${view == 'start'}"><h1 id="gretl-title">Job starten</h1></j:when>
+            <j:when test="${view == 'run'}"><h1 id="gretl-title">Laufdetails</h1></j:when>
             <j:otherwise><h1 id="gretl-title">Jobs</h1></j:otherwise>
           </j:choose>
           <j:if test="${view == 'jobs' and it.catalogBranches.size() gt 1}">
