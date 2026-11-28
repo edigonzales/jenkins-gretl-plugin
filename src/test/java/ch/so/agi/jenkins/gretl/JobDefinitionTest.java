@@ -77,6 +77,30 @@ class JobDefinitionTest {
                 .equalsIgnoreCase(GretlCatalog.itemName(source, "main", "aG")));
     }
 
+    @Test
+    void validatesParameterDefaultsAndBindingBeforeUse() throws IOException {
+        var config = """
+                parameters:
+                  - id: amount
+                    label: Anzahl
+                    type: integer
+                    property: numericAmount
+                    min: 5
+                    max: 10
+                    default: 8
+                """;
+        assertEquals(8, read(VALID + config).get("parameters").get(0).get("default").asInt());
+        reject(VALID + config.replace("default: 8", "default: 99"), "parameters.amount");
+        reject(VALID + config.replace("default: 8", "default: '8'"), "parameters.amount");
+        reject(VALID + config.replace("min: 5", "minLength: 5"), "parameters.amount");
+        reject(VALID + config + """
+                  - id: other
+                    label: Weitere Eingabe
+                    type: text
+                    property: NumericAmount
+                """, "parameters.other");
+    }
+
     private static void reject(String document, String field) {
         var invalid = assertThrows(IllegalArgumentException.class, () -> read(document));
         assertTrue(invalid.getMessage().contains("sample") && invalid.getMessage().contains(field), invalid.getMessage());

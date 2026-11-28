@@ -79,6 +79,7 @@ final class JobDefinition {
                 throw error(path, "steps", "Der Schrittname „" + name + "“ kommt mehrfach vor.");
             }
         }
+        JobInputs.checkSchema(path, definition);
         return definition;
     }
 

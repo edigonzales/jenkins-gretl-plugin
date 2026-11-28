@@ -1,0 +1,26 @@
+import ch.so.agi.gretl.tasks.Gzip
+import groovy.json.JsonOutput
+
+apply plugin: 'ch.so.agi.gretl'
+
+def output = file('build/values.json')
+tasks.register('writeValues') {
+    outputs.file(output)
+    doLast {
+        def values = [
+            title: project.property('demoTitle'),
+            notes: project.findProperty('demoNotes'),
+            count: project.findProperty('demoCount')?.toInteger(),
+            confirmed: project.property('demoConfirmed').toBoolean(),
+            category: project.property('demoCategory')
+        ]
+        output.parentFile.mkdirs()
+        output.setText(JsonOutput.toJson(values), 'UTF-8')
+    }
+}
+
+tasks.register('pack', Gzip) {
+    dependsOn 'writeValues'
+    dataFile = output
+    gzipFile = file('build/result.txt.gz')
+}

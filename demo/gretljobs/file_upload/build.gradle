@@ -1,0 +1,26 @@
+import ch.so.agi.gretl.tasks.Gzip
+import groovy.json.JsonOutput
+
+apply plugin: 'ch.so.agi.gretl'
+
+def output = file('build/upload.json')
+tasks.register('readUpload') {
+    outputs.file(output)
+    doLast {
+        def path = project.property('inputPath')
+        def input = file(path)
+        output.parentFile.mkdirs()
+        output.setText(JsonOutput.toJson([
+            path: path,
+            name: project.property('inputName'),
+            remarks: project.findProperty('uploadRemarks'),
+            content: input.getText('UTF-8')
+        ]), 'UTF-8')
+    }
+}
+
+tasks.register('pack', Gzip) {
+    dependsOn 'readUpload'
+    dataFile = output
+    gzipFile = file('build/result.txt.gz')
+}

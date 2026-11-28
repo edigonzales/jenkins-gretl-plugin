@@ -10,6 +10,7 @@ jobs:
       - run: python3 integration-tests/smoke.py
       - run: python3 integration-tests/job_contract.py
       - run: python3 integration-tests/branch_catalog.py
+      - run: python3 integration-tests/parameters.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

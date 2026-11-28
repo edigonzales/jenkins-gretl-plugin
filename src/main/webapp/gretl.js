@@ -37,7 +37,8 @@ async function read(url, options) {
   if (!response.ok) {
     const body = await response.text();
     const title = new DOMParser().parseFromString(body, "text/html").querySelector("title")?.textContent;
-    const message = title?.replace(/ - Jenkins$/, "").trim();
+    const plain = response.status === 400 && response.headers.get("content-type")?.startsWith("text/plain");
+    const message = plain ? body.trim().slice(0, 1000) : title?.replace(/ - Jenkins$/, "").trim();
     throw new Error(message || "Die Anfrage an Jenkins ist fehlgeschlagen.");
   }
   return response.json();
@@ -189,6 +190,51 @@ async function showExecutions() {
   content.append(scroll);
 }
 
+function parameterField(parameter) {
+  let control;
+  const defaultValue = String(parameter.default ?? "");
+  if (parameter.type === "choice") {
+    control = select([["", "Bitte wählen"], ...parameter.choices.map(choice => [choice, choice])], defaultValue);
+  } else if (parameter.type === "boolean") {
+    control = select([["", "Bitte wählen"], ["true", "Ja"], ["false", "Nein"]], defaultValue);
+  } else if (parameter.type === "multiline") {
+    control = element("textarea");
+    control.rows = 4;
+    control.value = defaultValue;
+  } else {
+    control = element("input");
+    if (parameter.type === "integer") {
+      control.type = "number";
+      control.step = "1";
+      if (parameter.min !== undefined) control.min = parameter.min;
+      if (parameter.max !== undefined) control.max = parameter.max;
+    }
+    if (parameter.type === "file") {
+      control.type = "file";
+      control.accept = parameter.extensions.map(extension => "." + extension).join(",");
+    } else {
+      control.value = defaultValue;
+    }
+  }
+  control.required = parameter.required === true;
+  if (parameter.minLength !== undefined) control.minLength = parameter.minLength;
+  if (parameter.maxLength !== undefined) control.maxLength = parameter.maxLength;
+  const row = field(parameter.label + (parameter.required ? "" : " (optional)"), control);
+  const message = element("p", "", "gretl-error");
+  message.id = control.id + "-error";
+  message.hidden = true;
+  const descriptions = [message.id];
+  if (parameter.description) {
+    const description = element("p", parameter.description, "gretl-hint");
+    description.id = control.id + "-hint";
+    row.append(description);
+    descriptions.unshift(description.id);
+  }
+  row.append(message);
+  control.setAttribute("aria-describedby", descriptions.join(" "));
+  return {row, control, message};
+}
+
 async function showStart() {
   const query = new URL("form", plugin);
   for (const name of ["branch", "job"]) {
@@ -199,6 +245,13 @@ async function showStart() {
   detail.append(element("h2", data.definition.name), element("p", data.definition.description),
     metadata([["Branch", data.branch], ["Revision", data.revision.slice(0, 12)]]));
   const form = element("form");
+  const parameters = data.definition.parameters || [];
+  const fields = new Map();
+  for (const parameter of parameters) {
+    const entry = parameterField(parameter);
+    fields.set(parameter.id, entry);
+    form.append(entry.row);
+  }
   const actions = element("div", "", "gretl-actions");
   const submit = element("button", "Job starten", "gretl-button");
   submit.type = "submit";
@@ -212,17 +265,52 @@ async function showStart() {
     event.preventDefault();
     if (submit.disabled) return;
     submit.disabled = true;
-    announce("Job wird eingereiht …");
+    for (const {control, message} of fields.values()) {
+      control.removeAttribute("aria-invalid");
+      message.hidden = true;
+    }
+    const values = Object.create(null);
+    const originalNames = Object.create(null);
+    const hasUpload = parameters.some(parameter => parameter.type === "file");
+    const body = hasUpload ? new FormData() : new URLSearchParams();
+    for (const [id, {control}] of fields) {
+      if (control.type === "file") {
+        const file = control.files[0];
+        if (file) {
+          originalNames[id] = file.name;
+          body.append(id, file, "upload.bin");
+        }
+      } else {
+        values[id] = control.value;
+      }
+    }
+    body.set("token", data.token);
+    if (hasUpload) {
+      body.set("payload", JSON.stringify({values, originalNames}));
+    } else {
+      Object.entries(values).forEach(([id, value]) => body.set(id, value));
+    }
+    announce(hasUpload ? "Datei wird übertragen …" : "Job wird eingereiht …");
     try {
       const crumb = await read(new URL("crumbIssuer/api/json", root));
       const result = await read(new URL("start", plugin), {
         method: "POST",
         headers: {[crumb.crumbRequestField]: crumb.crumb},
-        body: new URLSearchParams({token: data.token}),
+        body,
       });
       window.location.assign(viewURL("executions", {queued: result.data.queueId}));
     } catch (error) {
-      announce(error.message, true);
+      const id = error.message.match(/parameters\.([A-Za-z_][A-Za-z0-9_]*)/)?.[1];
+      const invalid = fields.get(id);
+      if (invalid) {
+        invalid.message.textContent = error.message.split(" · ").at(-1);
+        invalid.message.hidden = false;
+        invalid.control.setAttribute("aria-invalid", "true");
+        invalid.control.focus();
+        announce("Prüfe die Eingabe im markierten Feld.", true);
+      } else {
+        announce(error.message, true);
+      }
       submit.disabled = false;
     }
   });

@@ -24,6 +24,7 @@ Die beiden einfachen Jobs laufen über die im HPI enthaltene Pipeline und ihre [
 python3 integration-tests/smoke.py
 python3 integration-tests/job_contract.py
 python3 integration-tests/branch_catalog.py
+python3 integration-tests/parameters.py
 
 # Browserprüfung mit Node.js 22 und Chromium
 npm --prefix integration-tests ci

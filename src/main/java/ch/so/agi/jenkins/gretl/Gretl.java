@@ -1,10 +1,12 @@
 package ch.so.agi.jenkins.gretl;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import hudson.Extension;
 import hudson.model.Cause;
 import hudson.model.CauseAction;
 import hudson.model.Item;
+import hudson.model.Queue;
 import hudson.model.RootAction;
 import hudson.model.Result;
 import hudson.util.HttpResponses;
@@ -14,6 +16,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import jenkins.model.Jenkins;
 import jenkins.security.HMACConfidentialKey;
 import org.kohsuke.stapler.HttpResponse;
@@ -21,6 +24,7 @@ import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
 @Extension
@@ -141,7 +145,8 @@ public final class Gretl implements RootAction {
             snapshot.profile(job, definition, config);
             String token = new Form(
                     snapshot.source().getRemote(), requestedBranch, job, snapshot.revision(),
-                    Jenkins.getAuthentication2().getName(), Instant.now().plusSeconds(1800).getEpochSecond()).sign();
+                    Jenkins.getAuthentication2().getName(), Instant.now().plusSeconds(1800).getEpochSecond(),
+                    UUID.randomUUID().toString()).sign();
             return HttpResponses.okJSON(Map.of(
                     "branch", requestedBranch,
                     "job", job,
@@ -149,27 +154,42 @@ public final class Gretl implements RootAction {
                     "definition", JobDefinition.snapshot(definition),
                     "token", token));
         } catch (IllegalArgumentException e) {
-            return HttpResponses.errorWithoutStack(400, e.getMessage());
+            return badInput(e.getMessage());
         } catch (IOException e) {
             return gitUnavailable();
         }
     }
 
     @RequirePOST
-    public HttpResponse doStart(@QueryParameter String token) throws InterruptedException {
-        Jenkins jenkins = Jenkins.get();
-        jenkins.checkPermission(Jenkins.READ);
+    public HttpResponse doStart(StaplerRequest2 request) throws InterruptedException {
+        Jenkins.get().checkPermission(Jenkins.READ);
+        try (var submission = GretlSubmission.read(request)) {
+            return start(submission);
+        } catch (IllegalArgumentException e) {
+            return badInput(e.getMessage());
+        } catch (IOException e) {
+            return HttpResponses.errorWithoutStack(409, "Das Startformular oder eine Datei konnte nicht verarbeitet werden.");
+        }
+    }
+
+    private HttpResponse start(GretlSubmission submission) throws IOException, InterruptedException {
         Form form;
         try {
-            form = Form.verify(token);
+            form = Form.verify(submission.token());
         } catch (IllegalArgumentException | IOException e) {
-            return HttpResponses.errorWithoutStack(400, "Das Startformular ist abgelaufen oder ungültig. Öffne den Job erneut.");
+            return badInput("Das Startformular ist abgelaufen oder ungültig. Öffne den Job erneut.");
         }
         var config = GretlConfiguration.get();
         if (!form.source().equals(config.getSourceUrl()) || !config.getBranches().contains(form.branch())) {
             return branchUnavailable();
         }
-        try (var snapshot = GretlCatalog.open(config, form.branch(), form.revision())) {
+        GretlCatalog.Snapshot snapshot;
+        try {
+            snapshot = GretlCatalog.open(config, form.branch(), form.revision());
+        } catch (IOException e) {
+            return revisionUnavailable();
+        }
+        try (snapshot) {
             if (snapshot == null || !form.source().equals(snapshot.source().getRemote())) {
                 return branchUnavailable();
             }
@@ -178,30 +198,90 @@ public final class Gretl implements RootAction {
                 return jobUnavailable();
             }
             candidate.checkPermission(Item.BUILD);
-            if (!snapshot.exists(form.job())) {
-                return HttpResponses.errorWithoutStack(409, "Der Job ist an der Formularrevision nicht mehr verfügbar.");
+            JsonNode definition;
+            try {
+                if (!snapshot.exists(form.job())) {
+                    return revisionUnavailable();
+                }
+                definition = snapshot.definition(form.job());
+            } catch (IOException e) {
+                return revisionUnavailable();
             }
-            var definition = snapshot.definition(form.job());
             var profile = snapshot.profile(form.job(), definition, config);
-            var nativeJob = GretlCatalog.provision(candidate.getName());
-            if (!nativeJob.hasPermission(Item.READ)) {
-                return jobUnavailable();
+            var inputs = JobInputs.bind(form.job(), definition, submission);
+            boolean retained = false;
+            try {
+                var nativeJob = GretlCatalog.provision(candidate.getName());
+                if (!nativeJob.hasPermission(Item.READ)) {
+                    return jobUnavailable();
+                }
+                nativeJob.checkPermission(Item.BUILD);
+                var build = new GretlBuild(
+                        snapshot.source(), form.branch(), form.revision(), form.job(), definition, profile,
+                        GretlFlow.pluginVersion(), form.id(), inputs);
+                synchronized (nativeJob) {
+                    var queue = Jenkins.get().getQueue();
+                    long previous = previousQueueId(queue, nativeJob, form);
+                    if (previous != -1) {
+                        return accepted(previous, nativeJob, form.revision());
+                    }
+                    var queued = queue.schedule2(nativeJob, 0, List.of(build, new CauseAction(new Cause.UserIdCause())));
+                    var item = queued.getItem();
+                    if (item == null) {
+                        return HttpResponses.errorWithoutStack(409, "Jenkins hat den Start abgelehnt.");
+                    }
+                    retained = queued.isCreated();
+                    return accepted(item.getId(), nativeJob, form.revision());
+                }
+            } finally {
+                if (!retained) {
+                    GretlUploads.remove(inputs.uploadId());
+                }
             }
-            nativeJob.checkPermission(Item.BUILD);
-            var build = new GretlBuild(
-                    snapshot.source(), form.branch(), form.revision(), form.job(), definition, profile, GretlFlow.pluginVersion());
-            var queued = jenkins.getQueue().schedule2(nativeJob, 0, List.of(build, new CauseAction(new Cause.UserIdCause())));
-            var item = queued.getItem();
-            if (item == null) {
-                return HttpResponses.errorWithoutStack(409, "Jenkins hat den Start abgelehnt.");
-            }
-            return HttpResponses.okJSON(Map.of(
-                    "queueId", item.getId(), "item", nativeJob.getName(), "revision", build.getRevision()));
-        } catch (IllegalArgumentException e) {
-            return HttpResponses.errorWithoutStack(400, e.getMessage());
-        } catch (IOException e) {
-            return HttpResponses.errorWithoutStack(409, "Die Git-Revision des Startformulars oder der Jenkins-Job ist nicht verfügbar.");
         }
+    }
+
+    private static HttpResponse badInput(String message) {
+        return new HttpResponse() {
+            @Override
+            public void generateResponse(StaplerRequest2 request, StaplerResponse2 response, Object node)
+                    throws IOException {
+                response.setStatus(400);
+                response.setContentType("text/plain;charset=UTF-8");
+                response.getWriter().println(message);
+            }
+        };
+    }
+
+    private static HttpResponse revisionUnavailable() {
+        return HttpResponses.errorWithoutStack(409, "Die Git-Revision des Startformulars ist nicht mehr verfügbar.");
+    }
+
+    private static HttpResponse accepted(long queueId, WorkflowJob job, String revision) {
+        return HttpResponses.okJSON(Map.of("queueId", queueId, "item", job.getName(), "revision", revision));
+    }
+
+    private static long previousQueueId(Queue queue, WorkflowJob job, Form form) {
+        for (Queue.Item item : queue.getItems(job)) {
+            if (form.matches(item.getAction(GretlBuild.class))) {
+                return item.getId();
+            }
+        }
+        for (Queue.LeftItem item : queue.getLeftItems()) {
+            if (item.task == job && form.matches(item.getAction(GretlBuild.class))) {
+                return item.getId();
+            }
+        }
+        long issuedAt = (form.expires() - 1800) * 1000L;
+        for (WorkflowRun run : job.getBuilds()) {
+            if (run.getTimeInMillis() < issuedAt) {
+                break;
+            }
+            if (form.matches(run.getAction(GretlBuild.class))) {
+                return run.getQueueId();
+            }
+        }
+        return -1;
     }
 
     private static HttpResponse unconfigured() {
@@ -220,7 +300,10 @@ public final class Gretl implements RootAction {
         return HttpResponses.errorWithoutStack(503, "Die Git-Definition oder der Jenkins-Job ist momentan nicht verfügbar.");
     }
 
-    private record Form(String source, String branch, String job, String revision, String user, long expires) {
+    private record Form(String source, String branch, String job, String revision, String user, long expires, String id) {
+        boolean matches(GretlBuild build) {
+            return build != null && id.equals(build.getFormId());
+        }
         String sign() throws IOException {
             String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(JSON.writeValueAsBytes(this));
             return payload + "." + FORM_KEY.mac(payload);
@@ -239,7 +322,7 @@ public final class Gretl implements RootAction {
                 throw new IllegalArgumentException("Invalid form");
             }
             Form form = JSON.readValue(Base64.getUrlDecoder().decode(payload), Form.class);
-            if (form.expires() < Instant.now().getEpochSecond()
+            if (form.id() == null || form.expires() < Instant.now().getEpochSecond()
                     || !form.user().equals(Jenkins.getAuthentication2().getName())) {
                 throw new IllegalArgumentException("Invalid form");
             }

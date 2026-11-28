@@ -19,3 +19,21 @@ artifacts: [build/result.txt.gz]
 `nodeLabel` ist ein explizites einzelnes Jenkins-Label. Das gewählte Profil muss das Label und den gewählten Branch administrativ zulassen. Der Profileintrag liefert das auf einen Digest aufgelöste GRETL-Image. Die Definition darf weder das Image noch Docker-Optionen angeben. Ohne `timeoutMinutes` gilt das im Schema hinterlegte Limit. Ein Schritt enthält einen statischen Gradle-Tasknamen. Gradle-Projektpfade wie `:import:prepare` sind erlaubt. Artefakte nennen konkrete relative Dateipfade im Jobverzeichnis. Jenkins archiviert sie nach den Tasks.
 
 Das [Migrationsdokument](../docs/MIGRATION.md) ordnet die bisherigen Einstellungen zu. Die [Compose-Beispiele](../demo/gretljobs) enthalten ausführbare Jobs.
+
+## Eingaben und Bindung
+
+Jede Eingabe hat eine technische \`id\`, eine verständliche \`label\` und eine explizite Gradle-\`property\`. Der Anzeigedialog zeichnet optionale Felder aus. \`required: true\` verlangt einen Wert. Ein ausgelassener Wert verwendet den deklarierten \`default\`, sofern vorhanden. Absichtlich leerer optionaler Text wird leer weitergegeben.
+
+| Typ | Gültige zusätzliche Angaben |
+| --- | --- |
+| \`text\`, \`multiline\` | \`minLength\`, \`maxLength\`, Zeichenfolge als \`default\`. Einzeiliger Text kann keine Zeilenumbrüche enthalten. |
+| \`integer\` | \`min\`, \`max\`, Ganzzahl als \`default\`. |
+| \`boolean\` | \`true\` oder \`false\` als \`default\`. |
+| \`choice\` | \`choices\` mit den zugelassenen Werten. Ein \`default\` muss in der Liste stehen. |
+| \`file\` | \`extensions\` ohne Punkt und \`maxBytes\`. Die erste Property erhält den relativen Dateipfad. Eine \`originalNameProperty\` kann den Originaldateinamen erhalten. |
+
+Der Server prüft Dateiendung, Grösse und Inhalt. \`txt\`, \`csv\` und \`itf\` benötigen UTF-8-Text. \`xtf\` und \`xml\` benötigen einen XML-Anfang und \`json\` und \`geojson\` einen JSON-Anfang. \`zip\` und \`xlsx\` benötigen eine ZIP-Signatur. \`gpkg\` benötigt einen SQLite-Dateikopf. Die fachliche Inhaltsvalidierung bleibt Aufgabe des Jobs.
+
+Das Plugin legt eine Datei unter \`build/in/<id>.<endung>\` im Jobverzeichnis ab und übergibt den Namen getrennt als Datenwert. Die Dateigrenze ist höchstens 16 MiB pro Feld und 64 MiB pro Anfrage. Das Multipart-Formular überträgt Text und Originalnamen als JSON-Metadaten und die Dateien als Binärteile. Damit bleiben Zeilenumbrüche und Anführungszeichen erhalten. Die Werte kommen als \`ORG_GRADLE_PROJECT_*\` unverändert in die Containerumgebung. Secrets gehören in Jenkins Credentials.
+
+Ein Upload entsteht beim Absenden und wird während des Wartens des Laufs auf dem Controller aufbewahrt. Der native Queue-Abbruch und der Laufabschluss entfernen die zugehörigen Dateien. Eine periodische Prüfung entfernt verwaiste Verzeichnisse nach 24 Stunden. Neu geöffnete Formulare erlauben neue Starts. Wiederholungen derselben angenommenen Formularanfrage bekommen dieselbe Queue-ID.

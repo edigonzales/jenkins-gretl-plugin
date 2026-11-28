@@ -1,4 +1,5 @@
 const {test, expect} = require("@playwright/test");
+const {gunzipSync} = require("node:zlib");
 
 const jenkins = new URL((process.env.GRETL_TEST_URL || "http://localhost:18080/jenkins").replace(/\/$/, "") + "/");
 if (jenkins.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(jenkins.hostname)) {
@@ -12,6 +13,21 @@ async function signIn(page, user) {
   await page.locator("input[name='j_password']").fill(user);
   await page.locator("button[type='submit']").click();
   await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
+}
+
+async function successfulRun(page) {
+  const queueId = new URL(page.url()).searchParams.get("queued");
+  const queueURL = new URL('queue/item/' + queueId + '/api/json', jenkins);
+  await expect.poll(async () => {
+    const response = await page.request.get(queueURL.href);
+    return response.ok() ? (await response.json()).executable?.url : "";
+  }, {timeout: 20_000}).toBeTruthy();
+  const runURL = (await (await page.request.get(queueURL.href)).json()).executable.url;
+  await expect.poll(async () => {
+    const response = await page.request.get(runURL + "api/json");
+    return (await response.json()).result;
+  }, {timeout: 75_000}).toBe("SUCCESS");
+  return runURL;
 }
 
 test("Jobkatalog, Start und Ausführungen unter einem Kontextpfad", async ({page}, testInfo) => {
@@ -55,17 +71,7 @@ test("Jobkatalog, Start und Ausführungen unter einem Kontextpfad", async ({page
   await expect(page.getByText("Textdatei im Feature-Branch komprimieren")).toBeVisible();
   await page.getByRole("button", {name: "Job starten"}).click();
   await expect(page).toHaveURL(/view=executions&queued=[0-9]+/);
-  const queueId = new URL(page.url()).searchParams.get("queued");
-  const queueURL = new URL(`queue/item/${queueId}/api/json`, jenkins);
-  await expect.poll(async () => {
-    const response = await page.request.get(queueURL.href);
-    return response.ok() ? (await response.json()).executable?.url : "";
-  }).toBeTruthy();
-  const runURL = (await (await page.request.get(queueURL.href)).json()).executable.url;
-  await expect.poll(async () => {
-    const response = await page.request.get(runURL + "api/json");
-    return (await response.json()).result;
-  }, {timeout: 75_000}).toBe("SUCCESS");
+  const runURL = await successfulRun(page);
   await page.reload({waitUntil: "domcontentloaded"});
   await expect(page.getByRole("heading", {name: "Ausführungen", exact: true})).toBeVisible();
   await expect(page.getByRole("link", {name: "Ausführungen"})).toHaveAttribute("aria-current", "page");
@@ -102,4 +108,35 @@ test("Auswahl bleibt bei nicht verfügbarem Branch bedienbar", async ({page}) =>
   const response = await page.request.get(new URL("runs", app).href);
   expect(response.ok()).toBe(true);
   expect((await response.json()).data.runs).toEqual([]);
+});
+
+test("Dynamische Eingaben und Dateifehler im Startformular", async ({page}, testInfo) => {
+  await signIn(page, "demo-starter");
+  await page.goto(new URL("?view=start&branch=main&job=parameters", app).href, {waitUntil: "domcontentloaded"});
+  await expect(page.getByLabel("Titel", {exact: true})).toHaveAttribute("required", "");
+  await expect(page.getByLabel("Bemerkungen (optional)", {exact: true})).toHaveValue("Erste Zeile");
+  await expect(page.getByLabel("Anzahl (optional)", {exact: true})).toHaveValue("3");
+  await expect(page.getByLabel("Bestätigt", {exact: true})).toHaveValue("false");
+  await expect(page.getByLabel("Kategorie", {exact: true})).toHaveValue("Fläche West");
+  await page.screenshot({path: testInfo.outputPath("parameterformular.png")});
+
+  await page.goto(new URL("?view=start&branch=main&job=file_upload", app).href, {waitUntil: "domcontentloaded"});
+  const file = page.getByLabel("Textdatei", {exact: true});
+  await expect(file).toHaveAttribute("accept", ".txt");
+  await file.setInputFiles({name: "Zu gross.txt", mimeType: "text/plain", buffer: Buffer.alloc(4097, "a")});
+  await page.getByRole("button", {name: "Job starten"}).click();
+  await expect(file).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Die Datei ist leer oder überschreitet das Grössenlimit.")).toBeVisible();
+  const name = 'Geodaten "üben" %22.txt';
+  const remarks = "Erste Zeile\nZweite Zeile";
+  await page.getByLabel("Bemerkungen (optional)", {exact: true}).fill(remarks);
+  await file.setInputFiles({name, mimeType: "text/plain", buffer: Buffer.from("Übung\n")});
+  await page.getByRole("button", {name: "Job starten"}).click();
+  await expect(page).toHaveURL(/view=executions&queued=[0-9]+/);
+  const url = await successfulRun(page);
+  const artifact = await page.request.get(url + "artifact/file_upload/build/result.txt.gz");
+  expect(artifact.ok()).toBe(true);
+  expect(JSON.parse(gunzipSync(await artifact.body()).toString())).toEqual({
+    name, remarks, content: "Übung\n", path: "build/in/attachment.txt",
+  });
 });

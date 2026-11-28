@@ -283,3 +283,14 @@
   .gretl-header { margin-bottom: 24px; }
   .gretl-job { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+.gretl-field :where(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--dw-error-fg);
+}
+
+.gretl-field .gretl-hint {
+  font-size: .875rem;
+  font-weight: 400;
+  color: var(--dw-text-secondary);
+}

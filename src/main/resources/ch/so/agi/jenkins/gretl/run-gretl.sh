@@ -16,14 +16,20 @@ trap remove_container EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# The trusted pipeline supplies the validated Gradle task as data.
-if [ "$#" -eq 0 ]; then
-    set -- "$GRETL_TASK"
-fi
+# Values are read from the process environment by Docker and remain single values.
+task=${1:-${GRETL_TASK:?}}
+set --
+for property in ${GRETL_PROPERTY_NAMES:-}; do
+    set -- "$@" --env "$property"
+done
+# Jenkins withEnv removes empty variables. Pass those as explicit Docker values.
+for property in ${GRETL_EMPTY_PROPERTY_NAMES:-}; do
+    set -- "$@" --env "$property="
+done
 container=$(docker create --rm --init --name "$GRETL_CONTAINER" \
     --mount "type=volume,source=$GRETL_WORKSPACE_VOLUME,target=/workspace,volume-subpath=$workspace_subpath" \
     --workdir "/workspace/$GRETL_JOB_PATH" \
-    --network "$GRETL_NETWORK" \
-    --entrypoint gradle "$GRETL_IMAGE" --init-script /home/gradle/init.gradle --no-daemon "$@")
+    --network "$GRETL_NETWORK" "$@" \
+    --entrypoint gradle "$GRETL_IMAGE" --init-script /home/gradle/init.gradle --no-daemon "$task")
 docker start --attach "$container" &
 wait "$!"

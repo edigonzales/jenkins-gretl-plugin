@@ -1,0 +1,45 @@
+version: 1
+name: Eingaben prüfen
+description: Verarbeitet die Formularwerte und stellt sie als komprimiertes JSON bereit.
+tags: [Formular]
+nodeLabel: demo-gretl3
+profile: gretl3
+timeoutMinutes: 10
+parameters:
+  - id: title
+    label: Titel
+    type: text
+    property: demoTitle
+    required: true
+    maxLength: 240
+  - id: notes
+    label: Bemerkungen
+    description: Mehrere Zeilen sind möglich.
+    type: multiline
+    property: demoNotes
+    default: Erste Zeile
+    maxLength: 500
+  - id: count
+    label: Anzahl
+    type: integer
+    property: demoCount
+    min: -5
+    max: 12
+    default: 3
+  - id: confirmed
+    label: Bestätigt
+    type: boolean
+    property: demoConfirmed
+    required: true
+    default: false
+  - id: category
+    label: Kategorie
+    type: choice
+    property: demoCategory
+    required: true
+    choices: ["Fläche West", "Linie Ost"]
+    default: Fläche West
+steps:
+  - name: Werte ausgeben
+    task: pack
+artifacts: [build/result.txt.gz]
