@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the installed plugin's native start, checkout and basic GRETL demos."""
 
+import argparse
 import base64
 import gzip
 import json
@@ -90,15 +91,15 @@ def native_path(job, queued):
     return f"job/{queued['item']}/{number}"
 
 
-def verify_artifact(job, queued, expected=None):
+def verify_artifact(job, queued, expected=None, *, user="demo-admin"):
     run = native_path(job, queued)
-    result = until(lambda: get_json(f"{run}/api/json").get("result"), f"{job} did not finish")
-    console = request(f"{run}/consoleText").decode()
+    result = until(lambda: get_json(f"{run}/api/json", user=user).get("result"), f"{job} did not finish")
+    console = request(f"{run}/consoleText", user=user).decode()
     assert result == "SUCCESS", console
     assert queued["revision"] in console, console
     if expected is None:
         expected = (ROOT / "demo" / "gretljobs" / job / "input.txt").read_bytes()
-    actual = gzip.decompress(request(f"{run}/artifact/{job}/build/result.txt.gz"))
+    actual = gzip.decompress(request(f"{run}/artifact/{job}/build/result.txt.gz", user=user))
     assert actual == expected
     print(f"{job}: job definition, exact checkout and native artifact verified for run {run.rsplit('/', 1)[-1]}")
     return run
@@ -301,18 +302,25 @@ def start_rechecks_resource_limits():
         git_fixture("update-ref", branch, original, updated)
 
 
-def main():
-    until(lambda: get_json("api/json"), "Jenkins did not start")
-    for path in ("simple_gretl3", "does_not_exist"):
-        expect_http(404, "nicht verfügbar", lambda: start(path, user="demo-limited"))
+def smoke_job():
+    until(lambda: get_json("gretl/catalog", user="demo-starter"), "GRETL did not start", timeout=180)
     token = form("simple_gretl3")["token"]
     run_id = processing_run_id(token)
     since = docker_time()
     queued = submit(token)
-    run = verify_artifact("simple_gretl3", queued)
+    run = verify_artifact("simple_gretl3", queued, user="demo-reader")
     assert not processing_events(run_id, since) and not any(processing_resources(run_id).values())
     print("An ordinary GRETL job creates no Processing-DB resources")
-    expect_http(403, "Build", lambda: start("simple_gretl3", user="demo-reader"))
+    expect_http(403, "Build", lambda: form("simple_gretl3", user="demo-reader"))
+    expect_http(403, "Build", lambda: post(f"{run.rsplit('/', 1)[0]}/build", user="demo-reader"))
+    print("The read-only user can read the result, while Jenkins refuses both start paths")
+    return queued, run
+
+
+def main():
+    queued, run = smoke_job()
+    for path in ("simple_gretl3", "does_not_exist"):
+        expect_http(404, "nicht verfügbar", lambda: start(path, user="demo-limited"))
     expect_http(405, "", lambda: request("gretl/start?job=simple_gretl3", user="demo-starter"))
     post(f"job/{queued['item']}/build", user="demo-starter")
     assert not any(item["task"]["name"] == queued["item"] for item in get_json("queue/api/json")["items"])
@@ -340,4 +348,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true", help="Only run the GRETL smoke and permission checks")
+    if parser.parse_args().smoke:
+        smoke_job()
+    else:
+        main()
