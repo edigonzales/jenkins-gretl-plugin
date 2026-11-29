@@ -26,7 +26,9 @@ import jenkins.plugins.git.traits.CloneOptionTrait;
 import jenkins.plugins.git.traits.RefSpecsSCMSourceTrait;
 import jenkins.scm.api.SCMFile;
 import jenkins.scm.api.SCMFileSystem;
+import jenkins.scm.api.SCMHead;
 import jenkins.scm.api.SCMHeadObserver;
+import jenkins.scm.api.SCMRevision;
 import org.apache.commons.codec.binary.Base32;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.properties.DisableConcurrentBuildsJobProperty;
@@ -51,8 +53,10 @@ final class GretlCatalog {
         var source = source(url, credentialsId);
         var cloneOptions = new CloneOption(false, true, null, 10);
         cloneOptions.setHonorRefspec(true);
+        // Jenkins expands variables in refspecs. Fetch heads without interpolating a literal dollar sign.
+        String refBranch = branch.contains("$") ? "*" : branch;
         source.setTraits(List.of(
-                new RefSpecsSCMSourceTrait("+refs/heads/" + branch + ":refs/remotes/@{remote}/" + branch),
+                new RefSpecsSCMSourceTrait("+refs/heads/" + refBranch + ":refs/remotes/@{remote}/" + refBranch),
                 new CloneOptionTrait(cloneOptions)));
         var head = new GitBranchSCMHead(branch);
         return source.build(head, new GitBranchSCMRevision(head, revision));
@@ -60,19 +64,40 @@ final class GretlCatalog {
 
     static Snapshot open(GretlConfiguration config, String branch, String pinnedRevision)
             throws IOException, InterruptedException {
+        return branchHeads(config).open(branch, pinnedRevision);
+    }
+
+    static BranchHeads branchHeads(GretlConfiguration config) throws IOException, InterruptedException {
         var source = source(config.getSourceUrl(), config.getSourceCredentialsId());
         source.setTraits(List.of(new BranchDiscoveryTrait()));
-        var head = new GitBranchSCMHead(branch);
-        var heads = source.fetch(SCMHeadObserver.collect(), TaskListener.NULL).result();
-        if (!(heads.get(head) instanceof SCMRevisionImpl tip)) {
-            return null;
+        return new BranchHeads(source, source.fetch(SCMHeadObserver.collect(), TaskListener.NULL).result());
+    }
+
+    record BranchHeads(GitSCMSource source, Map<SCMHead, SCMRevision> revisions) {
+        List<String> available(GretlConfiguration config) {
+            if (!config.discoversBranches()) {
+                return config.getBranches().stream()
+                        .filter(branch -> revisions.get(new GitBranchSCMHead(branch)) instanceof SCMRevisionImpl)
+                        .toList();
+            }
+            return revisions.entrySet().stream()
+                    .filter(entry -> entry.getKey() instanceof GitBranchSCMHead
+                            && entry.getValue() instanceof SCMRevisionImpl)
+                    .map(entry -> entry.getKey().getName()).sorted().toList();
         }
-        var revision = pinnedRevision == null ? tip : new GitBranchSCMRevision(head, pinnedRevision);
-        SCMFileSystem files = SCMFileSystem.of(source, head, revision);
-        if (files == null) {
-            throw new IOException("Die Git-Revision ist nicht verfügbar.");
+
+        Snapshot open(String branch, String pinnedRevision) throws IOException, InterruptedException {
+            var head = new GitBranchSCMHead(branch);
+            if (!(revisions.get(head) instanceof SCMRevisionImpl tip)) {
+                return null;
+            }
+            var revision = pinnedRevision == null ? tip : new GitBranchSCMRevision(head, pinnedRevision);
+            SCMFileSystem files = SCMFileSystem.of(source, head, revision);
+            if (files == null) {
+                throw new IOException("Die Git-Revision ist nicht verfügbar.");
+            }
+            return new Snapshot(source, branch, revision.getHash(), files);
         }
-        return new Snapshot(source, branch, revision.getHash(), files);
     }
 
     record Snapshot(GitSCMSource source, String branch, String revision, SCMFileSystem files)

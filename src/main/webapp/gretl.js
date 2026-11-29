@@ -35,6 +35,11 @@ function viewURL(view, details = {}) {
 async function read(url, options) {
   const response = await fetch(url, options);
   if (!response.ok) {
+    if (response.status === 404 && response.headers.get("content-type")?.startsWith("application/json")) {
+      const {message, data} = await response.json();
+      throw Object.assign(new Error(message || "Die Anfrage an Jenkins ist fehlgeschlagen."),
+        {status: response.status, data});
+    }
     const body = await response.text();
     const title = new DOMParser().parseFromString(body, "text/html").querySelector("title")?.textContent;
     const plain = response.status === 400 && response.headers.get("content-type")?.startsWith("text/plain");
@@ -83,18 +88,32 @@ async function showJobs() {
   const branch = pageParameters.get("branch") || "";
   const url = new URL("catalog", plugin);
   if (branch) url.searchParams.set("branch", branch);
-  const picker = gretl.querySelector("[data-branch-picker]");
-  const choices = picker?.querySelector("[data-branch]");
-  if (choices) {
-    if (branch && [...choices.options].some(option => option.value === branch)) choices.value = branch;
-    choices.addEventListener("change", () => window.location.assign(viewURL("jobs", {branch: choices.value})));
-  }
-  const {data} = await read(url);
   const toolbar = element("div", "", "gretl-toolbar");
-  if (picker) {
-    toolbar.append(picker.firstElementChild);
-    picker.remove();
+  const refresh = link("Aktualisieren", window.location.href, "gretl-button gretl-secondary");
+  toolbar.append(refresh);
+  content.replaceChildren(toolbar);
+
+  function showBranches(branches, selected) {
+    if (!branches.length || (selected && branches.length === 1)) return;
+    const options = branches.map(name => [name, name]);
+    if (!selected) options.unshift(["", "Branch auswählen"]);
+    const choices = select(options, selected || "");
+    if (!selected) choices.options[0].disabled = true;
+    choices.addEventListener("change", () => window.location.assign(viewURL("jobs", {branch: choices.value})));
+    toolbar.prepend(field("Branch", choices));
   }
+
+  let data;
+  try {
+    ({data} = await read(url));
+  } catch (error) {
+    if (Array.isArray(error.data?.branches)) {
+      showBranches(error.data.branches);
+      refresh.href = viewURL("jobs");
+    }
+    throw error;
+  }
+  showBranches(data.branches, data.branch);
 
   const search = element("input");
   search.type = "search";
@@ -103,11 +122,10 @@ async function showJobs() {
   const filter = select([["", "Alle Bereiche"], ...tags.map(tag => [tag, tag])], "");
   if (tags.length) toolbar.append(field("Bereich", filter));
 
-  const refresh = link("Aktualisieren", viewURL("jobs", data.branches.length > 1 ? {branch: data.branch} : {}),
-    "gretl-button gretl-secondary");
+  refresh.href = viewURL("jobs", {branch: data.branch});
   toolbar.append(refresh);
   const list = element("div");
-  content.replaceChildren(toolbar, list);
+  content.append(list);
 
   function render() {
     const needle = search.value.trim().toLocaleLowerCase("de-CH");

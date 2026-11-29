@@ -6,7 +6,7 @@ Ein normales Maven-Plugin baut ein HPI. Java integriert Git, Jobvertrag, ACL, na
 
 `job.yaml` liegt neben `build.gradle` und enthält den Schema-Versionswert `1`. Das Schema wird aus `schema/` ins HPI gepackt und dort serverseitig verwendet. Der Parser prüft Typen, unbekannte und doppelte Felder. Semantische Prüfungen ergänzen die administrativen Zuordnungen, Namens-/Pfadgrenzen und Beziehungen zwischen Feldern. Das Ablaufmodell umfasst geordnete Tasks, deklarierte Ergebnisse, Inputs und explizite Wiederholungs-Tasks. Gradle enthält die fachliche Logik.
 
-Ein explizites Jenkins-Label muss ein zugelassenes einzelnes Label sein und zum ausgewählten Laufzeitprofil passen. Die Administration bestimmt Image-Digest, Agent, Zielumgebung, Netze, Credentials, Volumes und Ressourcen. JCasC gibt die Branches der Quelle und die Branchliste je Profil vor. Beide Listen müssen den Branch zulassen. Die Kombination aus Branch und Profil begrenzt den zulässigen Zielzugriff. Der Controller hat null Build-Executors. Der Remoting-Prozess verwendet Java 21. Die Original-Images verwenden ihre eigene Java-/Gradle-Version.
+Ein explizites Jenkins-Label muss ein zugelassenes einzelnes Label sein und zum ausgewählten Laufzeitprofil passen. Die Administration bestimmt Image-Digest, Agent, Zielumgebung, Netze, Credentials, Volumes und Ressourcen. JCasC bestimmt die Branch-Freigaben für die Quelle und je Profil. `branches: ['*']` steht für die von Git erkannten Branches. Ein Start benötigt beide Freigaben. Die Kombination aus Branch und Profil begrenzt den zulässigen Zielzugriff. Der Controller hat null Build-Executors. Der Remoting-Prozess verwendet Java 21. Die Original-Images verwenden ihre eigene Java-/Gradle-Version.
 
 ## Identität und Rechte
 

@@ -114,6 +114,14 @@ public final class GretlConfiguration extends GlobalConfiguration {
         return List.copyOf(branches);
     }
 
+    boolean discoversBranches() {
+        return branches.contains("*");
+    }
+
+    boolean allowsBranch(String branch) {
+        return branch != null && (discoversBranches() || branches.contains(branch));
+    }
+
     public String getAutomationUser() {
         return automationUser;
     }
@@ -167,12 +175,16 @@ public final class GretlConfiguration extends GlobalConfiguration {
 
     @DataBoundSetter
     public void setBranches(List<String> branches) {
-        this.branches = validateBranches(branches);
+        this.branches = validateBranchSelection(branches);
         save();
     }
 
+    private static List<String> validateBranchSelection(List<String> branches) {
+        return List.of("*").equals(branches) ? new ArrayList<>(branches) : validateBranches(branches);
+    }
+
     private static List<String> validateBranches(List<String> branches) {
-        if (branches.isEmpty() || new HashSet<>(branches).size() != branches.size()) {
+        if (branches == null || branches.isEmpty() || new HashSet<>(branches).size() != branches.size()) {
             throw new IllegalArgumentException("branches benötigt mindestens einen eindeutigen Git-Branchnamen.");
         }
         for (String branch : branches) {
@@ -253,7 +265,7 @@ public final class GretlConfiguration extends GlobalConfiguration {
             this.name = name;
             this.nodeLabel = nodeLabel;
             this.image = image;
-            this.branches = validateBranches(branches);
+            this.branches = validateBranchSelection(branches);
         }
 
         public String getName() {
@@ -266,6 +278,10 @@ public final class GretlConfiguration extends GlobalConfiguration {
 
         public List<String> getBranches() {
             return List.copyOf(branches);
+        }
+
+        boolean allowsBranch(String branch) {
+            return branches.contains("*") || branches.contains(branch);
         }
 
         public String getImage() {

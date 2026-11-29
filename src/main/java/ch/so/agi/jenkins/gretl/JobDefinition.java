@@ -94,7 +94,7 @@ final class JobDefinition {
         String label = definition.get("nodeLabel").asText();
         for (GretlConfiguration.Profile profile : profiles) {
             if (profile.getName().equals(name)) {
-                if (!profile.getBranches().contains(branch)) {
+                if (!profile.allowsBranch(branch)) {
                     throw error(path, "profile", "Das Profil „" + name + "“ ist für diesen Branch nicht zugelassen.");
                 }
                 if (profile.getNodeLabel().equals(label)) {

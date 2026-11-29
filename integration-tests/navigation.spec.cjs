@@ -1,6 +1,7 @@
 const {test, expect} = require("@playwright/test");
 const {gunzipSync} = require("node:zlib");
 const {execFileSync} = require("node:child_process");
+const {randomUUID} = require("node:crypto");
 const path = require("node:path");
 
 const jenkins = new URL((process.env.GRETL_TEST_URL || "http://localhost:18080/jenkins").replace(/\/$/, "") + "/");
@@ -181,10 +182,30 @@ test("Rechte, schmale Ansicht, Textvergrösserung und CSS-Grenze", async ({page}
   expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--dw-action-bg"))).toBe("");
 });
 
-test("Auswahl bleibt bei nicht verfügbarem Branch bedienbar", async ({page}) => {
+test("Aktualisieren erkennt neue Branches und hält die Auswahl nach einer Löschung bedienbar", async ({page}) => {
+  const branch = "adhoc/" + randomUUID().slice(0, 8);
+  const ref = "refs/heads/" + branch;
+  const fixture = (...args) => execFileSync("docker", ["compose", "exec", "-T", "git-fixture", "git",
+    "--git-dir=/srv/gretljobs.git", ...args], {cwd: path.join(__dirname, ".."), encoding: "utf8"});
   await signIn(page, "demo-limited");
-  await page.goto(new URL("?branch=unavailable", app).href, {waitUntil: "domcontentloaded"});
-  await expect(page.getByText("Dieser GRETL-Branch ist nicht freigegeben oder nicht verfügbar.")).toBeVisible();
+  await page.goto(app.href, {waitUntil: "domcontentloaded"});
+  const choices = page.getByLabel("Branch", {exact: true});
+  await expect(choices).toHaveValue("main");
+  await expect(choices.locator(`option[value="${branch}"]`)).toHaveCount(0);
+  fixture("update-ref", ref, "refs/heads/feature/branch-only", "0".repeat(40));
+  try {
+    await page.getByRole("link", {name: "Aktualisieren"}).click();
+    await expect(choices.locator(`option[value="${branch}"]`)).toHaveCount(1);
+    await choices.selectOption(branch);
+    await expect(choices).toHaveValue(branch);
+    await expect(page.getByText("Für diesen Branch sind keine Jobs sichtbar.")).toBeVisible();
+    fixture("update-ref", "-d", ref);
+    await page.getByRole("link", {name: "Aktualisieren"}).click();
+    await expect(page.getByText("Dieser GRETL-Branch ist nicht freigegeben oder nicht verfügbar.")).toBeVisible();
+    await expect(choices.locator(`option[value="${branch}"]`)).toHaveCount(0);
+  } finally {
+    fixture("update-ref", "-d", ref);
+  }
   await page.getByLabel("Branch", {exact: true}).selectOption("feature/branch-only");
   await expect(page.getByText("Für diesen Branch sind keine Jobs sichtbar.")).toBeVisible();
   await expect(page.getByText("Textdatei im Feature-Branch komprimieren")).toHaveCount(0);

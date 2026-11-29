@@ -4,6 +4,12 @@
 
 Die administrative [Demo-Konfiguration](../docker/jenkins.yaml) zeigt die verfügbaren Schlüssel. Richte für automatische Starts ein eigenes Jenkins-Konto mit Overall/Read und den nötigen Job/Read- und Job/Build-Rechten ein. Das Konto benötigt keinen API-Token. Das Plugin prüft seine aktuelle Identität im Security Realm und die nativen Rechte am konkreten Ziel. Das konfigurierte Konto darf keine Jenkins-Administrationsrechte haben.
 
+Setze `unclassified.gretl.branches: ['*']`, um alle aktuell von der konfigurierten Git-Quelle gemeldeten Branches im Katalog anzubieten. Eine konkrete Liste beschränkt die Auswahl auf diese Namen. «Aktualisieren» übernimmt neu angelegte und gelöschte Branches. Der Katalog bevorzugt im automatischen Modus `main`, falls vorhanden.
+
+Setze `branches: ['*']` zusätzlich nur bei Testprofilen, deren Netze, Credentials und Schreibziele für Code aus jedem Branch freigegeben sind. Produktive Profile erhalten konkrete Branchnamen. Eine Branchliste enthält entweder `'*'` allein oder konkrete Namen. Ein Start erfordert sowohl einen Branch der zugelassenen Quelle als auch die Freigabe des Profils und die nativen Jenkins-Rechte.
+
+Eine Branch-Löschung entfernt den Eintrag aus der Auswahl. Native Queue-Einträge, offene Freigaben und die Historie bleiben erhalten. Ein noch anstehender Checkout benötigt weiterhin Zugriff auf die festgelegte Revision in Git.
+
 `scheduleBranches` und `scheduleProfiles` schalten Zeitpläne jeweils ausdrücklich frei. Jenkins wertet die zugelassenen Definitionen einmal pro Minute mit seiner Cron-Syntax aus. Eine Kennung pro Quelle, Branch, Job und Minute hält einen Wiederholungsaufruf in derselben Minute eindeutig. Der ermittelte Git-Commit wird beim Einreihen gespeichert. Verpasste Minuten werden übersprungen.
 
 Folgestarts laufen nach dem erfolgreichen Abschluss des Vorgängers asynchron. Der Vorgänger und sein Folgelauf verwenden denselben Git-Commit und Branch. Jeder Vorgänger löst seine eigene Kette aus. Bei ungültigen Zielwerten, fehlender Definition oder fehlender Berechtigung erscheint der Startfehler im Vorgängerlauf. Der Vorgänger behält sein fachliches Ergebnis. Die Oberfläche verlinkt den jeweils lesbaren Vorgänger oder Folgelauf.

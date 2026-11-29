@@ -25,18 +25,6 @@
             <j:when test="${view == 'run'}"><h1 id="gretl-title">Laufdetails</h1></j:when>
             <j:otherwise><h1 id="gretl-title">Jobs</h1></j:otherwise>
           </j:choose>
-          <j:if test="${view == 'jobs' and it.catalogBranches.size() gt 1}">
-            <div class="gretl-toolbar" data-branch-picker="">
-              <div class="gretl-field">
-                <label for="gretl-branch">Branch</label>
-                <select id="gretl-branch" data-branch="">
-                  <j:forEach var="branch" items="${it.catalogBranches}">
-                    <option value="${branch}">${branch}</option>
-                  </j:forEach>
-                </select>
-              </div>
-            </div>
-          </j:if>
           <p class="gretl-feedback" data-feedback="" role="status">Daten werden geladen …</p>
           <div data-content=""></div>
           <noscript>Die GRETL-Ansichten benötigen JavaScript.</noscript>

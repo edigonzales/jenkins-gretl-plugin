@@ -44,7 +44,7 @@ public final class GretlSchedules extends AsyncPeriodicWork {
         Calendar slot = Calendar.getInstance();
         try (var ignored = ACL.as2(GretlAutomation.authentication(config))) {
             for (String branch : scheduleBranches) {
-                if (!config.getBranches().contains(branch)) {
+                if (!config.allowsBranch(branch)) {
                     continue;
                 }
                 try (var snapshot = GretlCatalog.open(config, branch, null)) {

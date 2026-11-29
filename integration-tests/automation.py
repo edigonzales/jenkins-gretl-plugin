@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
-from job_contract import expect_http, fixture_commit, form, git_fixture, start
+from job_contract import expect_http, fixture_branch, fixture_commit, form, git_fixture, start
 from parameters import start as start_with_parameters
 from run_details import details, native_result, run_number
 from smoke import command, get_json, post, request, until
@@ -136,6 +136,24 @@ def assert_only_child(item, number, earlier_builds, earlier_queue):
 
 def followup_identity(followup):
     return tuple(followup[field] for field in ("item", "number", "url", "queueId"))
+
+
+def dynamic_branch_followup():
+    branch = "adhoc/followup-" + uuid4().hex[:8]
+    with fixture_branch(branch), changes_on(branch, [
+        "sed -i 's/^profile: gretl2$/profile: gretl3/; s/^nodeLabel: demo-gretl2$/nodeLabel: demo-gretl3/' downstream/job.yaml",
+    ]) as revision:
+        context = form("upstream", branch=branch)
+        queued = start_with_parameters(context["token"], {"sourceValue": MESSAGE})
+        number = run_number(queued)
+        upstream = status(queued, number, "SUCCESS")
+        child = linked_followup(queued, number, DOWNSTREAM, "QUEUED", started=True)
+        downstream = status(child, child["number"], "SUCCESS")
+        assert upstream["branch"] == downstream["branch"] == branch
+        assert upstream["revision"] == downstream["revision"] == revision
+        output = request(downstream["url"] + f"artifact/{DOWNSTREAM}/build/result.txt.gz")
+        assert MESSAGE.encode() in gzip.decompress(output)
+    print("An eligible follow-up keeps the source revision on a newly discovered Git branch")
 
 
 def successful_followup():
@@ -419,23 +437,44 @@ def wait_timer(item, exclude=()):
     return until(next_timer, "No native Jenkins minute event for the permitted timer", timeout=150)
 
 
+@contextmanager
+def timer_test_profiles():
+    admin_script("""
+        def config = ch.so.agi.jenkins.gretl.GretlConfiguration.get()
+        assert config.getScheduleProfiles() == ['gretl3-shared']
+        config.setScheduleProfiles(['gretl3-shared', 'gretl3'])
+    """)
+    try:
+        yield
+    finally:
+        admin_script("ch.so.agi.jenkins.gretl.GretlConfiguration.get().setScheduleProfiles(['gretl3-shared'])")
+
+
 def timer_policy():
     suffix = uuid4().hex[:8]
     job = "timer_" + suffix
     wrong_profile = "timer_wrong_profile_" + suffix
     revision = git_fixture("rev-parse", "refs/heads/main")
     wrong_profile_edits = scheduled_copy(revision, wrong_profile) + [
-        f"sed -i 's/^profile: gretl3-shared$/profile: gretl3/' {wrong_profile}/job.yaml",
+        f"sed -i 's/^profile: gretl3-shared$/profile: gretl3-db/' {wrong_profile}/job.yaml",
+    ]
+    dynamic_branch = "adhoc/timer-" + suffix
+    dynamic_edits = scheduled_copy(revision, job) + [
+        f"sed -i 's/^profile: gretl3-shared$/profile: gretl3/' {job}/job.yaml",
     ]
     eligible = native_item(job)
-    denied = [native_item(job, branch=FEATURE), native_item(wrong_profile)]
-    with changes_on(FEATURE, scheduled_copy(revision, job)), changes_on(
+    denied = [native_item(job, branch=FEATURE), native_item(wrong_profile), native_item(job, branch=dynamic_branch)]
+    with timer_test_profiles(), fixture_branch(dynamic_branch), changes_on(dynamic_branch, dynamic_edits), changes_on(
+            FEATURE, scheduled_copy(revision, job)), changes_on(
             MAIN, scheduled_copy(revision, job) + wrong_profile_edits) as first_revision:
         initial = form(job)
         assert initial["revision"] == first_revision
         assert initial["definition"]["schedule"]["cron"] == "* * * * *"
         assert form(job, branch=FEATURE)["definition"]["profile"] == "gretl3-shared"
-        assert form(wrong_profile)["definition"]["profile"] == "gretl3"
+        assert form(wrong_profile)["definition"]["profile"] == "gretl3-db"
+        dynamic_form = form(job, branch=dynamic_branch)
+        assert dynamic_form["definition"]["profile"] == "gretl3"
+        assert dynamic_form["definition"]["schedule"]["cron"] == "* * * * *"
         expected_value = initial["definition"]["schedule"]["parameters"]["message"]
 
         newer = None
@@ -478,6 +517,7 @@ def timer_policy():
 def main():
     until(lambda: get_json("gretl/catalog"), "Jenkins did not start", timeout=150)
     successful_followup()
+    dynamic_branch_followup()
     rejected_followups()
     target_permissions()
     cycle()

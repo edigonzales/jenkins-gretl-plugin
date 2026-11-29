@@ -209,7 +209,7 @@ public final class GretlAutomation {
         String targetItem = GretlCatalog.itemName(build.getSourceUrl(), build.getBranch(), path);
         long queued = -1;
         try {
-            if (!build.getSourceUrl().equals(config.getSourceUrl()) || !config.getBranches().contains(build.getBranch())) {
+            if (!build.getSourceUrl().equals(config.getSourceUrl()) || !config.allowsBranch(build.getBranch())) {
                 throw new IOException("Die Quelle oder der Branch ist für Folgestarts nicht mehr freigegeben.");
             }
             try (var ignored = ACL.as2(authentication(config));

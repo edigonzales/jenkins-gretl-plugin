@@ -4,9 +4,11 @@
 import gzip
 import json
 import re
+import shlex
 import subprocess
 import urllib.error
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -64,6 +66,16 @@ def git_fixture(*args):
     return command(*FIXTURE, "git", "--git-dir", REPOSITORY, *args)
 
 
+@contextmanager
+def fixture_branch(name, source="refs/heads/main"):
+    ref = "refs/heads/" + name
+    git_fixture("update-ref", ref, source, "0" * 40)
+    try:
+        yield ref
+    finally:
+        git_fixture("update-ref", "-d", ref)
+
+
 def fixture_commit(branch, changes):
     original = git_fixture("rev-parse", branch)
     commands = [
@@ -76,7 +88,7 @@ def fixture_commit(branch, changes):
         "git add .",
         "git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Temporärer Integrationstest'",
         'updated=$(git rev-parse HEAD)',
-        f'git --git-dir={REPOSITORY} update-ref {branch} "$updated" {original}',
+        f'git --git-dir={REPOSITORY} update-ref {shlex.quote(branch)} "$updated" {original}',
         r'printf "%s\n" "$updated"',
     ]
     updated = subprocess.check_output((*FIXTURE, "sh", "-s"), input="\n".join(commands) + "\n", text=True).strip()

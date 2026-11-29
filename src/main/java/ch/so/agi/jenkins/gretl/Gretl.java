@@ -7,6 +7,7 @@ import hudson.model.Cause;
 import hudson.model.CauseAction;
 import hudson.model.Item;
 import hudson.model.RootAction;
+import hudson.plugins.git.GitException;
 import hudson.util.HttpResponses;
 import java.io.IOException;
 import java.time.Instant;
@@ -27,6 +28,7 @@ import org.kohsuke.stapler.interceptor.RequirePOST;
 public final class Gretl implements RootAction {
     private static final HMACConfidentialKey FORM_KEY = new HMACConfidentialKey(Gretl.class, "start-form");
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String BRANCH_UNAVAILABLE = "Dieser GRETL-Branch ist nicht freigegeben oder nicht verfügbar.";
 
     @Override
     public String getIconFileName() {
@@ -49,10 +51,6 @@ public final class Gretl implements RootAction {
 
     public String getBrandLogo() {
         return GretlConfiguration.get().getBrandLogo();
-    }
-
-    public List<String> getCatalogBranches() {
-        return GretlConfiguration.get().getBranches();
     }
 
     public HttpResponse doIndex(StaplerRequest2 request, @QueryParameter String view) {
@@ -78,18 +76,19 @@ public final class Gretl implements RootAction {
         if (config.getSourceUrl() == null) {
             return unconfigured();
         }
-        String requestedBranch = branch == null ? config.getBranches().getFirst() : branch;
-        if (!config.getBranches().contains(requestedBranch)) {
-            return branchUnavailable();
-        }
-        try (var snapshot = GretlCatalog.open(config, requestedBranch, null)) {
-            if (snapshot == null) {
-                return branchUnavailable();
+        try {
+            var heads = GretlCatalog.branchHeads(config);
+            var branches = heads.available(config);
+            String requestedBranch = branch == null ? defaultBranch(config, branches) : branch;
+            if (requestedBranch == null || !branches.contains(requestedBranch)) {
+                return catalogBranchUnavailable(branches);
             }
-            return HttpResponses.okJSON(Map.of(
-                    "branch", requestedBranch, "branches", config.getBranches(),
-                    "revision", snapshot.revision(), "jobs", snapshot.catalog(config)));
-        } catch (IOException e) {
+            try (var snapshot = heads.open(requestedBranch, null)) {
+                return HttpResponses.okJSON(Map.of(
+                        "branch", requestedBranch, "branches", branches,
+                        "revision", snapshot.revision(), "jobs", snapshot.catalog(config)));
+            }
+        } catch (IOException | GitException e) {
             return gitUnavailable();
         }
     }
@@ -100,14 +99,13 @@ public final class Gretl implements RootAction {
         if (config.getSourceUrl() == null) {
             return unconfigured();
         }
-        String requestedBranch = branch == null ? config.getBranches().getFirst() : branch;
-        if (!config.getBranches().contains(requestedBranch)) {
+        if (branch != null && !config.allowsBranch(branch)) {
             return branchUnavailable();
         }
         if (!GretlCatalog.validJobPath(job)) {
             return jobUnavailable();
         }
-        try (var snapshot = GretlCatalog.open(config, requestedBranch, null)) {
+        try (var snapshot = formSnapshot(config, branch)) {
             if (snapshot == null) {
                 return branchUnavailable();
             }
@@ -119,20 +117,34 @@ public final class Gretl implements RootAction {
             var definition = snapshot.definition(job);
             snapshot.profile(job, definition, config);
             String token = new Form(
-                    snapshot.source().getRemote(), requestedBranch, job, snapshot.revision(),
+                    snapshot.source().getRemote(), snapshot.branch(), job, snapshot.revision(),
                     Jenkins.getAuthentication2().getName(), Instant.now().plusSeconds(1800).getEpochSecond(),
                     UUID.randomUUID().toString()).sign();
             return HttpResponses.okJSON(Map.of(
-                    "branch", requestedBranch,
+                    "branch", snapshot.branch(),
                     "job", job,
                     "revision", snapshot.revision(),
                     "definition", JobDefinition.snapshot(definition),
                     "token", token));
         } catch (IllegalArgumentException e) {
             return badInput(e.getMessage());
-        } catch (IOException e) {
+        } catch (IOException | GitException e) {
             return gitUnavailable();
         }
+    }
+
+    private static GretlCatalog.Snapshot formSnapshot(GretlConfiguration config, String branch)
+            throws IOException, InterruptedException {
+        var heads = GretlCatalog.branchHeads(config);
+        String requestedBranch = branch == null ? defaultBranch(config, heads.available(config)) : branch;
+        return requestedBranch == null ? null : heads.open(requestedBranch, null);
+    }
+
+    private static String defaultBranch(GretlConfiguration config, List<String> available) {
+        if (!config.discoversBranches()) {
+            return config.getBranches().getFirst();
+        }
+        return available.contains("main") ? "main" : available.stream().findFirst().orElse(null);
     }
 
     @RequirePOST
@@ -155,13 +167,13 @@ public final class Gretl implements RootAction {
             return badInput("Das Startformular ist abgelaufen oder ungültig. Öffne den Job erneut.");
         }
         var config = GretlConfiguration.get();
-        if (!form.source().equals(config.getSourceUrl()) || !config.getBranches().contains(form.branch())) {
+        if (!form.source().equals(config.getSourceUrl()) || !config.allowsBranch(form.branch())) {
             return branchUnavailable();
         }
         GretlCatalog.Snapshot snapshot;
         try {
             snapshot = GretlCatalog.open(config, form.branch(), form.revision());
-        } catch (IOException e) {
+        } catch (IOException | GitException e) {
             return revisionUnavailable();
         }
         try (snapshot) {
@@ -242,7 +254,20 @@ public final class Gretl implements RootAction {
     }
 
     private static HttpResponse branchUnavailable() {
-        return HttpResponses.errorWithoutStack(404, "Dieser GRETL-Branch ist nicht freigegeben oder nicht verfügbar.");
+        return HttpResponses.errorWithoutStack(404, BRANCH_UNAVAILABLE);
+    }
+
+    private static HttpResponse catalogBranchUnavailable(List<String> branches) {
+        return new HttpResponse() {
+            @Override
+            public void generateResponse(StaplerRequest2 request, StaplerResponse2 response, Object node)
+                    throws IOException {
+                response.setStatus(404);
+                response.setContentType("application/json;charset=UTF-8");
+                JSON.writeValue(response.getWriter(), Map.of(
+                        "message", BRANCH_UNAVAILABLE, "data", Map.of("branches", branches)));
+            }
+        };
     }
 
     private static HttpResponse jobUnavailable() {
