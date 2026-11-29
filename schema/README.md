@@ -32,7 +32,7 @@ execution:
   notification: demo
 ```
 
-- `processingDatabase: true` richtet für den Lauf ein eigenes Schema im zentralen Processing-Dienst ein. Ohne Angabe gilt `false`. Der Job greift über die Gradle-Properties `dbUriProcessing`, `dbUserProcessing` und `dbPwdProcessing` darauf zu.
+- `processingDatabase: true` fordert eine eigene temporäre PostGIS-Instanz für den Lauf an. Ohne Angabe gilt `false`. Die Pipeline startet die Instanz vor dem ersten GRETL-Task. Der Job greift über die Gradle-Properties `dbUriProcessing`, `dbUserProcessing` und `dbPwdProcessing` darauf zu und legt die benötigten Schemas und Daten selbst an.
 - `volumes` enthält eindeutige Aliase der administrativ freigegebenen Volumes. Der Container sieht sie unter `/gretl-volumes/<alias>`. Jenkins prüft die Branch-Freigabe jedes Alias vor dem Einreihen.
 - In `execution` überschreiben `cpus` und `memoryMiB` die Jenkins- und Profildefaults innerhalb der zentralen Obergrenzen. `notification` wählt einen freigegebenen Empfänger-Alias. `lockResource` kann eine freigegebene native Sperre für ein externes Schreibziel anfordern. Verbindliche administrative Sperren und Sperren von Schreibvolumes bleiben wirksam.
 
@@ -60,7 +60,7 @@ Ein Upload entsteht beim Absenden und wird während des Wartens des Laufs auf de
 
 Ein Schritt kann anstelle von `task` eine `review` enthalten. `message`, `submitters` und `timeoutSeconds` bestimmen Auftrag, Jenkins-Benutzer oder Gruppen und Frist jeder Runde. `artifacts` veröffentlicht konkrete Prüfdateien, `checkpoint` sichert die für die nächste Phase benötigten regulären Dateien unter `build/`. Pfade zum Sichern und Rückspielen dürfen keine symbolischen Links enthalten. Deklariere alle später verwendeten Arbeitsdateien. Jenkins stellt die ursprünglichen Uploads unter `build/in/` separat wieder bereit. Mit `comment: true` kann die freigebende Person einen Kommentar erfassen. `repeat` aktiviert «Erneut prüfen» mit den darin definierten Gradle-Tasks. Die neue Prüfrunde verlangt einen eigenen Entscheid.
 
-Der Task, der den Processing-Zwischenstand nach einer Freigabe verwendet, prüft das Schema und die fachlich benötigten Daten vor der Publikation. Meldet dieser Task einen Verlust, endet der Lauf vor Publikation und Erfolgs-Folgestart. Ein Beispiel steht in [review_processing_db](../demo/gretljobs/review_processing_db/job.yaml).
+Während der Freigabe bleibt die PostGIS-Instanz des Laufs bestehen. Ein SQL-Fehler beim Zugriff auf den benötigten Zustand beendet den Lauf vor den nachfolgenden Publikationsschritten und dem Erfolgs-Folgestart. Prüfe im Job ausdrücklich fachliche Bedingungen wie eine erforderliche Mindestzahl an Datensätzen, weil eine leere Abfrage erfolgreich sein kann. Ein Beispiel mit zwei vom Job angelegten Schemas steht in [review_processing_db](../demo/gretljobs/review_processing_db/job.yaml).
 
 ## Automatische Starts
 

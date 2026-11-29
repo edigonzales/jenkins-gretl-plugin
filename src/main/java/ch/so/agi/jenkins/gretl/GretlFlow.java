@@ -46,6 +46,10 @@ public final class GretlFlow extends FlowDefinition {
         return resource("run-gretl.sh");
     }
 
+    public static String processingDatabaseLauncher() throws IOException {
+        return resource("processing-db.sh");
+    }
+
     private static String resource(String name) throws IOException {
         try (InputStream stream = GretlFlow.class.getResourceAsStream(name)) {
             if (stream == null) {

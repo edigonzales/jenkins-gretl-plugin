@@ -41,6 +41,24 @@ for mount in ${GRETL_VOLUME_MOUNTS:-}; do
     fi
     set -- "$@" --mount "$mount"
 done
+
+if [ -n "${GRETL_PROCESSING_RUN:-}" ]; then
+    attached=false
+    if [ "$(docker info --format '{{.ID}}')" = "${GRETL_PROCESSING_ENGINE:?}" ]; then
+        label=ch.so.agi.gretl.processing-run=$GRETL_PROCESSING_RUN
+        database=$(docker container ls --no-trunc --filter "id=${GRETL_PROCESSING_CONTAINER:?}" \
+            --filter "label=$label" --format '{{.ID}}')
+        network=$(docker network ls --no-trunc --filter "name=^gretl-processing-net-${GRETL_PROCESSING_RUN}\$" \
+            --filter "label=$label" --format '{{.ID}}')
+        if [ "$database" = "$GRETL_PROCESSING_CONTAINER" ] && [ -n "$network" ]; then
+            set -- "$@" --network "name=$network,gw-priority=-1"
+            attached=true
+        fi
+    fi
+    if [ "$attached" = false ]; then
+        printf 'Die Processing-DB dieses Laufs ist auf diesem Agent nicht verfügbar (%s).\n' "$GRETL_PROCESSING_RUN" >&2
+    fi
+fi
 container=$(docker create --rm --init --name "$GRETL_CONTAINER" \
     --mount "type=volume,source=$GRETL_WORKSPACE_VOLUME,target=/workspace,volume-subpath=$workspace_subpath" \
     --workdir "/workspace/$GRETL_JOB_PATH" \

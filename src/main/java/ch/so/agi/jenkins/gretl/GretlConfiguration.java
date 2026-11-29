@@ -361,45 +361,25 @@ public final class GretlConfiguration extends GlobalConfiguration {
     }
 
     public static final class ProcessingDatabase {
-        private final String databaseUrl;
+        private final String image;
         private final String databaseCredentialsId;
         private final List<String> branches;
 
         @DataBoundConstructor
-        public ProcessingDatabase(String databaseUrl, String databaseCredentialsId, List<String> branches) {
-            String message = "databaseUrl benötigt eine PostgreSQL-JDBC-Adresse mit Host und Datenbank. "
-                    + "Als Option ist sslmode zulässig. Zugangsdaten kommen aus Jenkins Credentials.";
-            if (databaseUrl == null || !databaseUrl.startsWith("jdbc:postgresql://")) {
-                throw new IllegalArgumentException(message);
-            }
-            URI address;
-            try {
-                address = URI.create(databaseUrl.substring("jdbc:".length()));
-            } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException(message);
-            }
-            String database = address.getRawPath();
-            String options = address.getRawQuery();
-            if (address.getHost() == null
-                    || address.getPort() == 0
-                    || address.getPort() > 65535
-                    || address.getRawUserInfo() != null
-                    || address.getRawFragment() != null
-                    || database == null
-                    || !database.matches("/[A-Za-z0-9_][A-Za-z0-9_.-]*")
-                    || (options != null && !options.matches("sslmode=(disable|allow|prefer|require|verify-ca|verify-full)"))) {
-                throw new IllegalArgumentException(message);
+        public ProcessingDatabase(String image, String databaseCredentialsId, List<String> branches) {
+            if (image == null || !image.matches("[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("Die Processing-DB benötigt ein PostGIS-Image mit SHA-256-Digest.");
             }
             if (databaseCredentialsId == null || databaseCredentialsId.isBlank()) {
                 throw new IllegalArgumentException("Die Processing-DB benötigt eine Jenkins-Credential-ID.");
             }
-            this.databaseUrl = databaseUrl;
+            this.image = image;
             this.databaseCredentialsId = databaseCredentialsId;
             this.branches = validateBranchSelection(branches);
         }
 
-        public String getDatabaseUrl() {
-            return databaseUrl;
+        public String getImage() {
+            return image;
         }
 
         public String getDatabaseCredentialsId() {

@@ -11,31 +11,23 @@ import ch.so.agi.gretl.tasks.SqlExecutor
 
 apply plugin: 'ch.so.agi.gretl'
 
-def uri = project.property('dbUriProcessing')
-def databaseSettings = [uri, project.property('dbUserProcessing'), project.property('dbPwdProcessing')]
-def schemaMatch = (uri =~ /[?&]currentSchema=(gretl_[0-9a-f]{32}),public(?:&|$)/)
-if (!schemaMatch.find()) {
-    throw new GradleException('Das laufbezogene PostGIS-Schema fehlt.')
-}
-def processingSchema = schemaMatch.group(1)
+def databaseSettings = ['dbUriProcessing', 'dbUserProcessing', 'dbPwdProcessing'].collect { project.property(it) }
 def scripts = file('../database_processing')
 def outputCsv = file('build/result.csv')
 
 tasks.register('prepareDatabase', SqlExecutor) {
     database = databaseSettings
     sqlFiles = files(new File(scripts, 'prepare.sql'))
-    sqlParameters = [processingSchema: processingSchema]
 }
 
 tasks.register('queryDatabase', SqlExecutor) {
     database = databaseSettings
     sqlFiles = files(new File(scripts, 'result.sql'))
-    sqlParameters = [processingSchema: processingSchema]
 }
 
 tasks.register('exportDatabase', CsvExport) {
     database = databaseSettings
-    schemaName = processingSchema
+    schemaName = 'gretl_output'
     tableName = 'gretl_demo_result'
     firstLineIsHeader = true
     attributes = ['wkt', 'srid']

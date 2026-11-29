@@ -28,7 +28,7 @@
   </scm>
   <properties>
     <jenkins.version>2.580.3</jenkins.version>
-    <hpi.bundledArtifacts>itu,json-schema-validator,postgresql</hpi.bundledArtifacts>
+    <hpi.bundledArtifacts>itu,json-schema-validator</hpi.bundledArtifacts>
     <hpi.strictBundledArtifacts>true</hpi.strictBundledArtifacts>
     <project.build.outputTimestamp>2026-11-28T00:00:00Z</project.build.outputTimestamp>
   </properties>
@@ -115,17 +115,6 @@
     <dependency>
       <groupId>org.6wind.jenkins</groupId>
       <artifactId>lockable-resources</artifactId>
-    </dependency>
-    <dependency>
-      <groupId>org.postgresql</groupId>
-      <artifactId>postgresql</artifactId>
-      <version>42.7.15</version>
-      <exclusions>
-        <exclusion>
-          <groupId>org.checkerframework</groupId>
-          <artifactId>checker-qual</artifactId>
-        </exclusion>
-      </exclusions>
     </dependency>
     <dependency>
       <groupId>com.networknt</groupId>

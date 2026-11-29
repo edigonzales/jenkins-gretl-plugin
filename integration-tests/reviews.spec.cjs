@@ -17,6 +17,7 @@ const adminUser = "demo-admin";
 const readerUser = "demo-reader";
 const processingJob = "review_processing_db";
 const publicationStage = "PostGIS-Ergebnis publizieren";
+const processingOwnerLabel = "ch.so.agi.gretl.processing-run";
 
 function native(relative) {
   const url = new URL(relative, jenkins);
@@ -246,26 +247,70 @@ async function restoreOriginalAgent(api) {
   }
 }
 
-function processingSql(sql) {
-  return compose("exec", "-T", "postgis", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+function processingSql(database, sql) {
+  return docker("exec", database.id, "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
     "-U", "demo", "-d", "processing", "-c", sql);
 }
 
-function schemaOwner(schema) {
-  return processingSql(`SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = '${schema}'`);
-}
-
-function expectProcessingState(run) {
+function processingResources(run) {
   expect(run.formId).toMatch(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
-  const schema = "gretl_" + run.formId.replaceAll("-", "");
-  expect(schemaOwner(schema)).toBe("demo");
-  expect(processingSql(`SELECT ST_AsText(location), ST_SRID(location) FROM "${schema}".gretl_demo_point`))
-    .toBe("POINT(2600000 1200000)|2056");
-  return schema;
+  return {
+    owner: run.formId,
+    container: "gretl-processing-db-" + run.formId,
+    volume: "gretl-processing-data-" + run.formId,
+    network: "gretl-processing-net-" + run.formId,
+  };
 }
 
-async function expectProcessingCleanup(schema) {
-  await expect.poll(() => schemaOwner(schema), {timeout: 15_000}).toBe("");
+function processingPresence({container, volume, network}) {
+  return {
+    container: docker("ps", "--all", "--format", "{{.Names}}").split("\n").includes(container),
+    volume: docker("volume", "ls", "--format", "{{.Name}}").split("\n").includes(volume),
+    network: docker("network", "ls", "--format", "{{.Name}}").split("\n").includes(network),
+  };
+}
+
+function expectProcessingState(run, easting = 2600000) {
+  const resources = processingResources(run);
+  const [container] = JSON.parse(docker("container", "inspect", resources.container));
+  const [volume] = JSON.parse(docker("volume", "inspect", resources.volume));
+  const [network] = JSON.parse(docker("network", "inspect", resources.network));
+  expect(container.State.Running).toBe(true);
+  expect(container.Config.Labels[processingOwnerLabel]).toBe(resources.owner);
+  expect(volume.Labels[processingOwnerLabel]).toBe(resources.owner);
+  expect(network.Labels[processingOwnerLabel]).toBe(resources.owner);
+  expect(network.Internal).toBe(true);
+  expect(Object.keys(container.HostConfig.PortBindings || {})).toHaveLength(0);
+  expect(Object.keys(container.NetworkSettings.Networks)).toEqual([resources.network]);
+  expect(container.Mounts).toEqual(expect.arrayContaining([
+    expect.objectContaining({Type: "volume", Name: resources.volume, Destination: "/var/lib/postgresql/data"}),
+  ]));
+  const database = {...resources, id: container.Id};
+  expect(processingSql(database, "SELECT nspname FROM pg_namespace WHERE nspname IN " +
+    "('gretl_input', 'gretl_output') ORDER BY nspname")).toBe("gretl_input\ngretl_output");
+  expect(processingSql(database, "SELECT ST_AsText(location), ST_SRID(location) FROM gretl_input.gretl_demo_point"))
+    .toBe(`POINT(${easting} 1200000)|2056`);
+  return database;
+}
+
+async function expectProcessingCleanup(resources) {
+  await expect.poll(() => processingPresence(resources), {timeout: 15_000})
+    .toEqual({container: false, volume: false, network: false});
+}
+
+function removeProcessingContainer(database) {
+  const since = new Date().toISOString();
+  docker("rm", "--force", "--volumes", database.id);
+  expect(processingPresence(database)).toEqual({container: false, volume: true, network: true});
+  return since;
+}
+
+function expectNoProcessingRecreation(database, since) {
+  const actions = docker("events", "--since", since, "--until", new Date().toISOString(),
+    "--filter", "type=container", "--filter", "label=" + processingOwnerLabel + "=" + database.owner,
+    "--format", "{{.Action}}").split("\n");
+  expect(actions).toContain("destroy");
+  expect(actions).not.toContain("create");
 }
 
 function expectNoPublication(data) {
@@ -293,6 +338,7 @@ test("Dateiprüfung setzt nach Controller-Neustart und Agent-Ersatz denselben La
     await expect(starter.page.getByRole("button", {name: "Freigeben", exact: true})).toHaveCount(0);
     await expect(starter.page.getByRole("button", {name: "Erneut prüfen", exact: true})).toHaveCount(0);
     await waitWithoutExecutor(admin, "gretl3");
+    await expectProcessingCleanup(processingResources(run));
     expect(docker("ps", "--all", "--filter", "volume=" + original.volume, "-q").split("\n"))
       .toEqual([original.container.slice(0, 12)]);
     expect(await consoleText(starter.context.request, before)).toContain("Running on gretl3 in ");
@@ -485,15 +531,16 @@ test("Symbolischer Zielpfad verhindert die Wiederherstellung nach der Dateifreig
   }
 });
 
-test("PostGIS-Freigabe verwendet nach dem Controller-Neustart denselben Processing-Zustand", async ({browser}) => {
+test("PostGIS-Freigabe verwendet nach Controller-Neustart und Agent-Ersatz dieselbe Datenbank", async ({browser}) => {
   test.setTimeout(240_000);
   const admin = await apiUser(adminUser);
   let starter, reviewer, run;
+  let replacementStarted = false;
   try {
     await waitComputer(admin, "gretl3", false);
-    const agent = agentWorkspace("gretl3", "work3");
-    const database = compose("ps", "-q", "postgis");
-    expect(database).toBeTruthy();
+    const original = agentWorkspace("gretl3", "work3");
+    const engine = compose("exec", "-T", "gretl3", "docker", "info", "--format", "{{.ID}}");
+    expect(engine).toBeTruthy();
     starter = await browserUser(browser, starterUser);
     run = await startJob(starter.page, processingJob);
     const before = await waitDetail(starter.context.request, run, "REVIEW");
@@ -501,21 +548,28 @@ test("PostGIS-Freigabe verwendet nach dem Controller-Neustart denselben Processi
     await expect(starter.page.getByText(before.approval.message, {exact: true})).toBeVisible();
     expect(await consoleText(starter.context.request, before)).toContain("Running on gretl3 in ");
     await waitWithoutExecutor(admin, "gretl3");
-    const schema = expectProcessingState(run);
+    const database = expectProcessingState(run);
 
     await starter.context.close();
     starter = null;
     restartController();
-    await waitComputer(admin, "gretl3", false);
-    expect(agentWorkspace("gretl3", "work3")).toEqual(agent);
-    expect(compose("ps", "-q", "postgis")).toBe(database);
+    replacementStarted = true;
+    replaceAgent(original.volume);
+    await waitComputer(admin, "gretl3", true);
+    await waitComputer(admin, "gretl3-alt", false);
+    await waitWithoutExecutor(admin, "gretl3-alt");
+    const replacement = agentWorkspace("gretl3-alt", "work3alt", "--profile", "replacement");
+    expect(replacement.container).not.toBe(original.container);
+    expect(replacement.volume).not.toBe(original.volume);
+    expect(compose("--profile", "replacement", "exec", "-T", "gretl3-alt", "docker", "info", "--format", "{{.ID}}"))
+      .toBe(engine);
 
     reviewer = await browserUser(browser, reviewerUser);
     await reviewer.page.goto(view("run", run), {waitUntil: "domcontentloaded"});
     await expect(reviewer.page.getByText(before.approval.message, {exact: true})).toBeVisible();
     const reopened = await waitDetail(reviewer.context.request, run, "REVIEW");
     expect(reopened.approval).toMatchObject({id: before.approval.id, canProceed: true});
-    expectProcessingState(run);
+    expect(expectProcessingState(run)).toEqual(database);
     const comment = "Geometrie nach Neustart bestätigt";
     await reviewer.page.getByLabel("Kommentar").fill(comment);
     await reviewer.page.getByRole("button", {name: "Freigeben", exact: true}).click();
@@ -527,20 +581,26 @@ test("PostGIS-Freigabe verwendet nach dem Controller-Neustart denselben Processi
     expect(finished.stages).toContainEqual({name: publicationStage, status: "SUCCESS"});
     expect(await artifact(reviewer.context.request, finished, "result.txt.gz"))
       .toMatch(/^"?wkt"?,\s*"?srid"?\r?\n"?POINT\(2600000 1200000\)"?,\s*"?2056"?\r?\n?$/);
-    expectDecision(await consoleText(reviewer.context.request, finished), "Freigegeben", reviewerUser, comment);
-    await expectProcessingCleanup(schema);
+    const log = await consoleText(reviewer.context.request, finished);
+    expect(log).toContain("Running on gretl3-alt in ");
+    expectDecision(log, "Freigegeben", reviewerUser, comment);
+    await expectProcessingCleanup(database);
   } finally {
     await starter?.context.close();
     await reviewer?.context.close();
     try {
       await stopRemainingRun(admin, run);
     } finally {
-      await admin.dispose();
+      try {
+        if (replacementStarted) await restoreOriginalAgent(admin);
+      } finally {
+        await admin.dispose();
+      }
     }
   }
 });
 
-for (const resource of ["Schema", "Tabelle"]) {
+for (const resource of ["Schema", "Tabelle", "Datenbankcontainer"]) {
   test("Processing-Verlust verhindert die Publikation: " + resource, async ({browser}) => {
     test.setTimeout(210_000);
     const admin = await apiUser(adminUser);
@@ -549,15 +609,16 @@ for (const resource of ["Schema", "Tabelle"]) {
       starter = await browserUser(browser, starterUser);
       run = await startJob(starter.page, processingJob);
       await waitDetail(starter.context.request, run, "REVIEW");
-      const schema = expectProcessingState(run);
-      // The accepted UI submission identifies this run's exact schema in the synthetic Compose database.
+      const database = expectProcessingState(run);
+      let removedAt;
       if (resource === "Tabelle") {
-        processingSql(`DROP TABLE "${schema}".gretl_demo_point`);
-        expect(schemaOwner(schema)).toBe("demo");
-        expect(processingSql(`SELECT to_regclass('${schema}.gretl_demo_point') IS NULL`)).toBe("t");
+        processingSql(database, "DROP TABLE gretl_input.gretl_demo_point");
+        expect(processingSql(database, "SELECT to_regclass('gretl_input.gretl_demo_point') IS NULL")).toBe("t");
+      } else if (resource === "Schema") {
+        processingSql(database, "DROP SCHEMA gretl_input CASCADE");
+        expect(processingSql(database, "SELECT to_regnamespace('gretl_input') IS NULL")).toBe("t");
       } else {
-        processingSql(`DROP SCHEMA "${schema}" CASCADE`);
-        expect(schemaOwner(schema)).toBe("");
+        removedAt = removeProcessingContainer(database);
       }
 
       reviewer = await browserUser(browser, reviewerUser);
@@ -566,9 +627,13 @@ for (const resource of ["Schema", "Tabelle"]) {
       const failed = await waitDetail(reviewer.context.request, run, "FAILURE");
       expect(failed.stages).toContainEqual({name: "PostGIS-Verarbeitungsstand prüfen", status: "FAILURE"});
       expectNoPublication(failed);
-      expect(await consoleText(reviewer.context.request, failed))
-        .toContain("Der für die Fortsetzung benötigte Processing-Zustand fehlt");
-      await expectProcessingCleanup(schema);
+      if (removedAt) {
+        expectNoProcessingRecreation(database, removedAt);
+      } else {
+        expect(await consoleText(reviewer.context.request, failed))
+          .toContain("Der für die Fortsetzung benötigte Processing-Zustand fehlt");
+      }
+      await expectProcessingCleanup(database);
     } finally {
       await starter?.context.close();
       await reviewer?.context.close();
@@ -581,7 +646,7 @@ for (const resource of ["Schema", "Tabelle"]) {
   });
 }
 
-test("Dateifreigabe läuft nach Verlust des nur zur Vorbereitung benötigten Schemas weiter", async ({browser}) => {
+test("Dateifreigabe läuft nach Verlust der nur zur Vorbereitung benötigten Datenbank weiter", async ({browser}) => {
   test.setTimeout(210_000);
   const admin = await apiUser(adminUser);
   const job = "review_file_processing_" + randomUUID().slice(0, 8);
@@ -604,10 +669,11 @@ test("Dateifreigabe läuft nach Verlust des nur zur Vorbereitung benötigten Sch
     run = await startJob(starter.page, job);
     const pending = await waitDetail(starter.context.request, run, "REVIEW");
     expect(pending.stages).toContainEqual({name: "PostGIS nur zur Vorbereitung verwenden", status: "SUCCESS"});
-    const schema = expectProcessingState(run);
+    const database = expectProcessingState(run);
     await waitWithoutExecutor(admin, "gretl3");
-    processingSql(`DROP TABLE "${schema}".gretl_demo_point RESTRICT; DROP SCHEMA "${schema}" RESTRICT`);
-    expect(schemaOwner(schema)).toBe("");
+    const removedAt = removeProcessingContainer(database);
+    docker("network", "rm", database.network);
+    expect(processingPresence(database)).toEqual({container: false, volume: true, network: false});
 
     reviewer = await browserUser(browser, reviewerUser);
     await reviewer.page.goto(view("run", run), {waitUntil: "domcontentloaded"});
@@ -616,7 +682,8 @@ test("Dateifreigabe läuft nach Verlust des nur zur Vorbereitung benötigten Sch
     expect(completed).toMatchObject({number: run.number, revision: pending.revision});
     expect(await artifact(reviewer.context.request, completed, "result.txt.gz"))
       .toBe("Prüfstand: Zürich West\nFreigabe verbindlich.\n");
-    await expectProcessingCleanup(schema);
+    expectNoProcessingRecreation(database, removedAt);
+    await expectProcessingCleanup(database);
   } finally {
     await starter?.context.close();
     await reviewer?.context.close();
@@ -632,38 +699,56 @@ test("Dateifreigabe läuft nach Verlust des nur zur Vorbereitung benötigten Sch
   }
 });
 
-test("Processing-Bereinigung erhält Objekte ausserhalb des laufbezogenen Schemas", async ({browser}) => {
-  test.setTimeout(210_000);
+test("Parallele Processing-Läufe verwenden dieselben Schemanamen in getrennten Datenbanken", async ({browser}) => {
+  test.setTimeout(300_000);
   const admin = await apiUser(adminUser);
-  const external = "gretl_scope_" + randomUUID().replaceAll("-", "");
-  let starter, run, schema;
+  const otherJob = "review_db_parallel_" + randomUUID().slice(0, 8);
+  let starter, reviewer, first, second, sourceChange;
   try {
     starter = await browserUser(browser, starterUser);
-    run = await startJob(starter.page, processingJob);
-    const pending = await waitDetail(starter.context.request, run, "REVIEW");
-    schema = expectProcessingState(run);
-    processingSql(`CREATE SCHEMA "${external}";
-      CREATE VIEW "${external}".sentinel AS SELECT ST_AsText(location) AS wkt FROM "${schema}".gretl_demo_point`);
+    first = await startJob(starter.page, processingJob);
+    const firstPending = await waitDetail(starter.context.request, first, "REVIEW");
+    const firstDatabase = expectProcessingState(first);
+    await waitWithoutExecutor(admin, "gretl3");
 
-    const response = await nativePost(starter.context.request, pending.approval.abortUrl);
-    expect(response.status()).toBe(200);
-    expectNoPublication(await waitDetail(admin, run, "ABORTED"));
-    await expect.poll(() => compose("logs", "--no-color", "--tail", "100", "controller"))
-      .toContain("Das Processing-Schema " + schema + " konnte nicht sicher entfernt werden. SQLSTATE 2BP01");
-    expect(processingSql(`SELECT wkt FROM "${external}".sentinel`)).toBe("POINT(2600000 1200000)");
-    expect(schemaOwner(schema)).toBe("demo");
+    sourceChange = fixtureCommit([
+      `cp -R ${processingJob} ${otherJob}`,
+      "sed -i 's/2600000/2610000/g' database_processing/prepare.sql",
+    ]);
+    expect(sourceChange[0]).toBe(firstPending.revision);
+    second = await startJob(starter.page, otherJob);
+    const secondPending = await waitDetail(starter.context.request, second, "REVIEW");
+    expect(secondPending.revision).toBe(sourceChange[1]);
+    const secondDatabase = expectProcessingState(second, 2610000);
+    expect(secondDatabase.id).not.toBe(firstDatabase.id);
+    expect(secondDatabase.network).not.toBe(firstDatabase.network);
+    expect(secondDatabase.volume).not.toBe(firstDatabase.volume);
+    expect(expectProcessingState(first)).toEqual(firstDatabase);
+
+    reviewer = await browserUser(browser, reviewerUser);
+    await reviewer.page.goto(view("run", first), {waitUntil: "domcontentloaded"});
+    await reviewer.page.getByRole("button", {name: "Freigeben", exact: true}).click();
+    const firstResult = await waitDetail(reviewer.context.request, first, "SUCCESS");
+    expect(await artifact(reviewer.context.request, firstResult, "result.txt.gz")).toContain("POINT(2600000 1200000)");
+    await expectProcessingCleanup(firstDatabase);
+    const stillWaiting = await detail(reviewer.context.request, second);
+    expect(stillWaiting.status).toBe("REVIEW");
+    expect(stillWaiting.approval.id).toBe(secondPending.approval.id);
+    expect(expectProcessingState(second, 2610000)).toEqual(secondDatabase);
+
+    await reviewer.page.goto(view("run", second), {waitUntil: "domcontentloaded"});
+    await reviewer.page.getByRole("button", {name: "Freigeben", exact: true}).click();
+    const secondResult = await waitDetail(reviewer.context.request, second, "SUCCESS");
+    expect(await artifact(reviewer.context.request, secondResult, "result.txt.gz")).toContain("POINT(2610000 1200000)");
+    await expectProcessingCleanup(secondDatabase);
   } finally {
     await starter?.context.close();
+    await reviewer?.context.close();
     try {
-      await stopRemainingRun(admin, run);
+      await Promise.all([stopRemainingRun(admin, first), stopRemainingRun(admin, second)]);
     } finally {
       try {
-        if (schemaOwner(external) === "demo") {
-          processingSql(`DROP VIEW "${external}".sentinel RESTRICT; DROP SCHEMA "${external}" RESTRICT`);
-        }
-        if (schema && schemaOwner(schema) === "demo") {
-          processingSql(`DROP TABLE "${schema}".gretl_demo_point RESTRICT; DROP SCHEMA "${schema}" RESTRICT`);
-        }
+        if (sourceChange) restoreFixture(sourceChange);
       } finally {
         await admin.dispose();
       }
@@ -672,7 +757,7 @@ test("Processing-Bereinigung erhält Objekte ausserhalb des laufbezogenen Schema
 });
 
 for (const timeout of [false, true]) {
-  test("Processing-Schema wird nach " + (timeout ? "Freigabefrist" : "Abbruch") + " entfernt", async ({browser}) => {
+  test("Processing-Datenbank wird nach " + (timeout ? "Freigabefrist" : "Abbruch") + " entfernt", async ({browser}) => {
     test.setTimeout(210_000);
     const admin = await apiUser(adminUser);
     let starter, run, sourceChange;
@@ -688,7 +773,7 @@ for (const timeout of [false, true]) {
       starter = await browserUser(browser, starterUser);
       run = await startJob(starter.page, job);
       await waitDetail(starter.context.request, run, "REVIEW");
-      const schema = expectProcessingState(run);
+      const database = expectProcessingState(run);
 
       if (!timeout) {
         await starter.page.goto(view("run", run), {waitUntil: "domcontentloaded"});
@@ -702,7 +787,7 @@ for (const timeout of [false, true]) {
       } else {
         expectDecision(log, "Freigabe abgebrochen", starterUser);
       }
-      await expectProcessingCleanup(schema);
+      await expectProcessingCleanup(database);
     } finally {
       await starter?.context.close();
       try {

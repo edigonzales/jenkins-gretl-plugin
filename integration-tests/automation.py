@@ -9,7 +9,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
-from job_contract import admin_script, expect_http, fixture_branch, fixture_commit, form, git_fixture, start
+from job_contract import (admin_script, expect_http, fixture_branch, fixture_commit, form, git_fixture,
+                          processing_resources, signed_form_payload, start)
 from parameters import start as start_with_parameters
 from run_details import details, native_result, run_number
 from smoke import command, get_json, post, request, until
@@ -395,10 +396,10 @@ def processing_loss():
     before = launches(target)
     with changes_on(MAIN, copy_job("review_processing_db", job, followup)):
         context = form(job)
-        token = context["token"].split(".", 1)[0]
-        payload = json.loads(base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)))
+        payload = signed_form_payload(context["token"])
         assert (payload["job"], payload["branch"], payload["user"]) == (job, MAIN, "demo-starter")
-        schema = "gretl_" + UUID(payload["id"]).hex
+        run_id = str(UUID(payload["id"]))
+        container = f"gretl-processing-db-{run_id}"
         queued = start_with_parameters(context["token"])
         number = run_number(queued)
         path = f"job/{queued['item']}/{number}"
@@ -409,23 +410,32 @@ def processing_loss():
 
             approval = until(review, "Processing job did not wait for native review")
             assert approval["canProceed"]
-            db = (*COMPOSE, "exec", "-T", "postgis", "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+            resources = processing_resources(run_id)
+            assert resources == {
+                "container": container,
+                "network": f"gretl-processing-net-{run_id}",
+                "volume": f"gretl-processing-data-{run_id}",
+            }, resources
+            db = ("docker", "exec", container, "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
                   "-U", "demo", "-d", "processing", "-c")
-            assert command(*db, f"SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = '{schema}'") == "demo"
-            assert command(*db, f'SELECT ST_AsText(location), ST_SRID(location) FROM "{schema}".gretl_demo_point') == \
+            assert command(*db, "SELECT count(*) FROM pg_namespace WHERE nspname IN ('gretl_input', 'gretl_output')") == "2"
+            assert command(*db, "SELECT ST_AsText(location), ST_SRID(location) FROM gretl_input.gretl_demo_point") == (
                 "POINT(2600000 1200000)|2056"
-            command(*db, f'DROP TABLE "{schema}".gretl_demo_point')
+            )
+            command(*db, "ALTER TABLE gretl_input.gretl_demo_point SET SCHEMA public")
+            assert command(*db, "SELECT count(*) FROM public.gretl_demo_point") == "1"
             values = {"parameter": [{"name": "gretlComment", "value": "Verarbeitungsstand kontrolliert"}]}
             post(approval["proceedUrl"], urlencode({"json": json.dumps(values)}).encode(), user=REVIEWER)
             failed = no_child(queued, number, "FAILURE", DOWNSTREAM, before)
             assert not failed["artifacts"], failed
             assert "PostGIS-Ergebnis publizieren" not in {stage["name"] for stage in failed["stages"]}
             assert "Der für die Fortsetzung benötigte Processing-Zustand fehlt" in request(failed["downloadUrl"]).decode()
+            assert not any(processing_resources(run_id).values())
         finally:
             if get_json(path + "/api/json")["building"]:
                 post(path + "/stop", user="demo-starter")
                 until(lambda: native_result(path), "The test processing job did not stop")
-    print("Loss of prepared PostGIS data prevents publication and the configured success follow-up")
+    print("Missing prepared PostGIS data ignores the public decoy and prevents publication and the success follow-up")
 
 
 def scheduled_copy(revision, job):

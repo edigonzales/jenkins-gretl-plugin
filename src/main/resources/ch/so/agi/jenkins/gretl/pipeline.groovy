@@ -1,5 +1,4 @@
 import ch.so.agi.jenkins.gretl.GretlBuild
-import ch.so.agi.jenkins.gretl.GretlDatabase
 import ch.so.agi.jenkins.gretl.GretlFlow
 import hudson.FilePath
 import java.time.Instant
@@ -9,14 +8,45 @@ import org.jenkinsci.plugins.workflow.support.steps.input.Rejection
 
 def gretl = currentBuild.rawBuild.getAction(GretlBuild)
 currentBuild.displayName = "#${currentBuild.number} · ${gretl.jobName}"
+def processing = gretl.processingDatabaseImage == null ? null : [run: gretl.formId, engine: null, container: null]
 def outcome = 'FAILURE'
+boolean completed = false
 try {
-    timeout(time: gretl.timeoutMinutes, unit: 'MINUTES') {
-        if (gretl.lockResources.isEmpty()) {
-            executeGretl(gretl)
-        } else {
-            lock(resource: gretl.lockResources[0], extra: gretl.lockResources.drop(1).collect { [resource: it] }) {
-                executeGretl(gretl)
+    try {
+        timeout(time: gretl.timeoutMinutes, unit: 'MINUTES') {
+            if (gretl.lockResources.isEmpty()) {
+                executeGretl(gretl, processing)
+            } else {
+                lock(resource: gretl.lockResources[0], extra: gretl.lockResources.drop(1).collect { [resource: it] }) {
+                    executeGretl(gretl, processing)
+                }
+            }
+        }
+        completed = currentBuild.currentResult == 'SUCCESS'
+    } finally {
+        if (processing?.engine) {
+            try {
+                stage('Processing-DB aufräumen') {
+                    timeout(time: 2, unit: 'MINUTES') {
+                        node(gretl.nodeLabel) {
+                            withEnv(processingEnvironment(processing) + ['GRETL_PROCESSING_OPERATION=remove']) {
+                                sh(label: 'Processing-DB entfernen', script: GretlFlow.processingDatabaseLauncher())
+                            }
+                        }
+                    }
+                }
+            } catch (Exception failure) {
+                def message = 'Die Bereinigung der Processing-DB konnte nicht bestätigt werden. ' +
+                    "Prüfe Container gretl-processing-db-${processing.run}, Volume gretl-processing-data-${processing.run} " +
+                    "und Netz gretl-processing-net-${processing.run} auf Docker-Daemon ${processing.engine}."
+                if (completed) {
+                    if (failure instanceof FlowInterruptedException && failure.isActualInterruption()) {
+                        echo message
+                        throw failure
+                    }
+                    error(message)
+                }
+                echo message
             }
         }
     }
@@ -40,8 +70,7 @@ try {
     }
 }
 
-def executeGretl(gretl) {
-    def databaseUrl = GretlDatabase.prepare(currentBuild.rawBuild)
+def executeGretl(gretl, processing) {
     def restore = null
     def tasks = []
     int index = 0
@@ -55,21 +84,21 @@ def executeGretl(gretl) {
         int round = 1
         def checkpoint = checkpointAt(review, index, round)
         if (tasks || checkpoint || review.artifacts) {
-            process(gretl, databaseUrl, tasks, restore,
+            process(gretl, processing, tasks, restore,
                 [checkpoint: checkpoint, artifacts: review.artifacts])
         }
         tasks.clear()
         while (reviewDecision(step.name, review, index, round) == 'repeat') {
             round++
             def nextCheckpoint = checkpointAt(review, index, round)
-            process(gretl, databaseUrl, review.repeat, checkpoint,
+            process(gretl, processing, review.repeat, checkpoint,
                 [checkpoint: nextCheckpoint, artifacts: review.artifacts])
             checkpoint = nextCheckpoint
         }
         restore = checkpoint
     }
     if (tasks || gretl.definition.artifacts) {
-        process(gretl, databaseUrl, tasks, restore, [artifacts: gretl.definition.artifacts])
+        process(gretl, processing, tasks, restore, [artifacts: gretl.definition.artifacts])
     }
 }
 
@@ -77,7 +106,7 @@ def checkpointAt(review, index, round) {
     return review.checkpoint ? [name: "gretl-${index}-${round}".toString(), files: review.checkpoint] : null
 }
 
-def process(gretl, databaseUrl, tasks, restore, save) {
+def process(gretl, processing, tasks, restore, save) {
     node(gretl.nodeLabel) {
         try {
             deleteDir()
@@ -101,13 +130,18 @@ def process(gretl, databaseUrl, tasks, restore, save) {
                     "GRETL_IMAGE=${gretl.image}",
                     "GRETL_JOB_PATH=${gretl.jobPath}"
                 ] + gretl.resourceEnvironment() + gretl.parameterEnvironment()
-                if (databaseUrl == null) {
+                if (processing == null) {
                     withEnv(environment) { runTasks(tasks) }
                 } else {
-                    withEnv(environment + ["ORG_GRADLE_PROJECT_dbUriProcessing=${databaseUrl}"]) {
-                        withCredentials([usernamePassword(credentialsId: gretl.databaseCredentialsId,
-                            usernameVariable: 'ORG_GRADLE_PROJECT_dbUserProcessing',
-                            passwordVariable: 'ORG_GRADLE_PROJECT_dbPwdProcessing')]) {
+                    if (processing.engine == null) {
+                        startProcessing(gretl, processing)
+                    }
+                    def databaseUrl = "jdbc:postgresql://gretl-processing-db-${processing.run}:5432/processing"
+                    withCredentials([usernamePassword(credentialsId: gretl.databaseCredentialsId,
+                        usernameVariable: 'ORG_GRADLE_PROJECT_dbUserProcessing',
+                        passwordVariable: 'ORG_GRADLE_PROJECT_dbPwdProcessing')]) {
+                        withEnv(environment + processingEnvironment(processing)
+                                + ["ORG_GRADLE_PROJECT_dbUriProcessing=${databaseUrl}"]) {
                             runTasks(tasks)
                         }
                     }
@@ -130,6 +164,38 @@ def process(gretl, databaseUrl, tasks, restore, save) {
             }
         } finally {
             deleteDir()
+        }
+    }
+}
+
+def processingEnvironment(processing) {
+    return [
+        "GRETL_PROCESSING_RUN=${processing.run}",
+        "GRETL_PROCESSING_ENGINE=${processing.engine}",
+        "GRETL_PROCESSING_CONTAINER=${processing.container ?: ''}"
+    ]
+}
+
+def startProcessing(gretl, processing) {
+    stage('Processing-DB starten') {
+        timeout(time: 90, unit: 'SECONDS') {
+            def engine = sh(label: 'Docker-Daemon identifizieren', script: "docker info --format '{{.ID}}'",
+                returnStdout: true).trim()
+            if (!engine) {
+                error('Der Docker-Daemon für die Processing-DB konnte nicht identifiziert werden.')
+            }
+            processing.engine = engine
+            withEnv(processingEnvironment(processing) + ['GRETL_PROCESSING_OPERATION=start',
+                    "GRETL_PROCESSING_IMAGE=${gretl.processingDatabaseImage}"]) {
+                withCredentials([usernamePassword(credentialsId: gretl.databaseCredentialsId,
+                    usernameVariable: 'POSTGRES_USER', passwordVariable: 'POSTGRES_PASSWORD')]) {
+                    processing.container = sh(label: 'PostGIS bereitstellen', script: GretlFlow.processingDatabaseLauncher(),
+                        returnStdout: true).trim()
+                    if (!processing.container.matches('[0-9a-f]{64}')) {
+                        error('Der Container der Processing-DB konnte nicht identifiziert werden.')
+                    }
+                }
+            }
         }
     }
 }

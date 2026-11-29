@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the installed plugin's native start, checkout and basic GRETL demos."""
 
+import base64
 import gzip
 import json
 import re
@@ -15,6 +16,7 @@ from urllib.parse import urlencode
 from smoke import command, get_json, post, request, until
 
 ROOT = Path(__file__).resolve().parents[1]
+PROCESSING_RUN_LABEL = "ch.so.agi.gretl.processing-run"
 
 
 def form(job, user="demo-starter", branch="main"):
@@ -27,6 +29,41 @@ def submit(token, user="demo-starter"):
 
 def start(job, user="demo-starter", branch="main"):
     return submit(form(job, user=user, branch=branch)["token"], user=user)
+
+
+def signed_form_payload(token):
+    encoded = token.split(".", 1)[0]
+    return json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+
+
+def processing_run_id(token):
+    return str(uuid.UUID(signed_form_payload(token)["id"]))
+
+
+def processing_resources(run_id):
+    label = f"label={PROCESSING_RUN_LABEL}={run_id}"
+    return {
+        "container": command("docker", "container", "ls", "-a", "--filter", label, "--format", "{{.Names}}"),
+        "network": command("docker", "network", "ls", "--filter", label, "--format", "{{.Name}}"),
+        "volume": command("docker", "volume", "ls", "--filter", label, "--format", "{{.Name}}"),
+    }
+
+
+def docker_time():
+    return command("docker", "info", "--format", "{{.SystemTime}}")
+
+
+def processing_events(run_id, since):
+    names = {f"gretl-processing-{kind}-{run_id}" for kind in ("db", "net", "data")}
+    found = []
+    lines = command("docker", "events", "--since", since, "--until", docker_time(),
+                    "--format", "{{json .}}").splitlines()
+    for line in lines:
+        event = json.loads(line)
+        actor = event["Actor"]
+        if actor["ID"] in names or actor["Attributes"].get("name") in names:
+            found.append(f"{event['Type']} {event['Action']}")
+    return found
 
 
 def expect_http(status, field, operation):
@@ -45,12 +82,16 @@ def admin_script(script):
     assert "GRETL_TEST_OK" in output.splitlines(), output
 
 
-def verify_artifact(job, queued, expected=None):
+def native_path(job, queued):
     number = until(
         lambda: get_json(f"queue/item/{queued['queueId']}/api/json").get("executable", {}).get("number"),
         f"{job} did not leave the initial queue",
     )
-    run = f"job/{queued['item']}/{number}"
+    return f"job/{queued['item']}/{number}"
+
+
+def verify_artifact(job, queued, expected=None):
+    run = native_path(job, queued)
     result = until(lambda: get_json(f"{run}/api/json").get("result"), f"{job} did not finish")
     console = request(f"{run}/consoleText").decode()
     assert result == "SUCCESS", console
@@ -59,7 +100,7 @@ def verify_artifact(job, queued, expected=None):
         expected = (ROOT / "demo" / "gretljobs" / job / "input.txt").read_bytes()
     actual = gzip.decompress(request(f"{run}/artifact/{job}/build/result.txt.gz"))
     assert actual == expected
-    print(f"{job}: schema, exact checkout and native artifact verified for run {number}")
+    print(f"{job}: job definition, exact checkout and native artifact verified for run {run.rsplit('/', 1)[-1]}")
     return run
 
 
@@ -166,7 +207,69 @@ def resource_branch_policy():
         for job, field in cases.items():
             expect_http(400, field, lambda: form(job, branch=name))
             assert field in entries[job]["error"] and not entries[job].get("canBuild")
-    print("A newly discovered branch accepts the profile and rejects independently restricted DB and volume requests")
+
+        # Obtain a valid signed form, then verify that POST uses the current DB branch allowlist.
+        admin_script(f"""
+            import ch.so.agi.jenkins.gretl.GretlConfiguration
+            def config = GretlConfiguration.get()
+            def db = config.processingDatabase
+            assert db.branches == ['main']
+            config.setProcessingDatabase(new GretlConfiguration.ProcessingDatabase(
+                db.image, db.databaseCredentialsId, ['main', {json.dumps(name)}]))
+        """)
+        try:
+            token = form("database_processing", branch=name)["token"]
+        finally:
+            admin_script("""
+                import ch.so.agi.jenkins.gretl.GretlConfiguration
+                def config = GretlConfiguration.get()
+                def db = config.processingDatabase
+                config.setProcessingDatabase(new GretlConfiguration.ProcessingDatabase(
+                    db.image, db.databaseCredentialsId, ['main']))
+            """)
+        run_id = processing_run_id(token)
+        since = docker_time()
+        expect_http(400, "processingDatabase", lambda: submit(token))
+        assert not processing_events(run_id, since)
+        assert not any(processing_resources(run_id).values())
+    print("A new branch rejects restricted DB/volume requests and a stale signed start provisions no processing resources")
+
+
+def successful_processing_job():
+    job = "database_processing"
+    token = form(job)["token"]
+    run_id = processing_run_id(token)
+    since = docker_time()
+    verify_artifact(job, submit(token), b'"wkt","srid"\n"POINT(2600000 1200000)","2056"\n')
+    events = processing_events(run_id, since)
+    assert {"container create", "network create", "volume create"}.issubset(events), events
+    assert not any(processing_resources(run_id).values())
+    print("A successful processing run provisions its own PostGIS resources and removes them before finishing")
+
+
+def failed_processing_start():
+    job = "database_processing"
+    token = form(job)["token"]
+    run_id = processing_run_id(token)
+    name = f"gretl-processing-db-{run_id}"
+    image = command("docker", "compose", "exec", "-T", "gretl3", "printenv", "GRETL_IMAGE")
+    foreign = command("docker", "create", "--name", name, "--entrypoint", "/bin/true", image)
+    try:
+        since = docker_time()
+        run = native_path(job, submit(token))
+        result = until(lambda: get_json(f"{run}/api/json").get("result"), "Conflicting database start did not finish")
+        log = request(f"{run}/consoleText").decode()
+        assert result == "FAILURE", log
+        assert "Processing-DB starten" in log and name in log, log
+        assert "PostGIS-Ergebnis publizieren" not in log and not get_json(f"{run}/api/json")["artifacts"], log
+        assert command("docker", "container", "inspect", "--format", "{{.Id}}", name) == foreign
+        events = processing_events(run_id, since)
+        assert {"network create", "volume create"}.issubset(events), events
+        assert not any(processing_resources(run_id).values()), events
+    finally:
+        if command("docker", "container", "ls", "-aq", "--filter", f"id={foreign}"):
+            command("docker", "container", "rm", "-v", foreign)
+    print("A conflicting database container fails provisioning, cleans partial resources and preserves the foreign container")
 
 
 def start_rechecks_resource_limits():
@@ -202,16 +305,21 @@ def main():
     until(lambda: get_json("api/json"), "Jenkins did not start")
     for path in ("simple_gretl3", "does_not_exist"):
         expect_http(404, "nicht verfügbar", lambda: start(path, user="demo-limited"))
-    queued = start("simple_gretl3")
+    token = form("simple_gretl3")["token"]
+    run_id = processing_run_id(token)
+    since = docker_time()
+    queued = submit(token)
     run = verify_artifact("simple_gretl3", queued)
+    assert not processing_events(run_id, since) and not any(processing_resources(run_id).values())
+    print("An ordinary GRETL job creates no Processing-DB resources")
     expect_http(403, "Build", lambda: start("simple_gretl3", user="demo-reader"))
     expect_http(405, "", lambda: request("gretl/start?job=simple_gretl3", user="demo-starter"))
     post(f"job/{queued['item']}/build", user="demo-starter")
     assert not any(item["task"]["name"] == queued["item"] for item in get_json("queue/api/json")["items"])
     assert get_json(f"{run}/api/json")["number"] == get_json(f"job/{queued['item']}/lastBuild/api/json")["number"]
 
-    verify_artifact("database_processing", start("database_processing"),
-                    b'"wkt","srid"\n"POINT(2600000 1200000)","2056"\n')
+    successful_processing_job()
+    failed_processing_start()
 
     invalid_definitions()
     resource_branch_policy()

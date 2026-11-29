@@ -35,7 +35,7 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
     private final String jobPath;
     private final String image;
     private final String nodeLabel;
-    private final String databaseUrl;
+    private final String processingDatabaseImage;
     private final String databaseCredentialsId;
     private final List<String> lockResources;
     private final String notificationTo;
@@ -68,7 +68,7 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
         this.image = execution.profile().getImage();
         this.nodeLabel = execution.profile().getNodeLabel();
         var database = execution.database();
-        this.databaseUrl = database == null ? null : database.getDatabaseUrl();
+        this.processingDatabaseImage = database == null ? null : database.getImage();
         this.databaseCredentialsId = database == null ? null : database.getDatabaseCredentialsId();
         this.lockResources = new ArrayList<>(execution.lockResources());
         this.notificationTo = execution.notificationTo();
@@ -260,8 +260,8 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
         return nodeLabel;
     }
 
-    public String getDatabaseUrl() {
-        return databaseUrl;
+    public String getProcessingDatabaseImage() {
+        return processingDatabaseImage;
     }
 
     public String getDatabaseCredentialsId() {

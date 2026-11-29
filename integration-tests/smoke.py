@@ -110,6 +110,7 @@ def installed_launcher():
         hpi = Path(directory) / "installed.hpi"
         command("docker", "compose", "cp", "controller:/var/jenkins_home/plugins/jenkins-gretl.jpi", str(hpi))
         with zipfile.ZipFile(hpi) as archive:
+            assert not any(name.startswith("WEB-INF/lib/postgresql-") for name in archive.namelist())
             plugin = archive.read("WEB-INF/lib/jenkins-gretl.jar")
         with zipfile.ZipFile(io.BytesIO(plugin)) as jar:
             return jar.read(LAUNCH).decode()
@@ -126,8 +127,7 @@ def main():
             "/usr/share/jenkins/ref/plugins/jenkins-gretl.jpi.override",
             "/var/jenkins_home/plugins/jenkins-gretl.jpi")
     command("docker", "compose", "exec", "-T", "controller", "test", "!", "-e", "/var/run/docker.sock")
-    assert command("docker", "compose", "exec", "-T", "postgis", "psql", "-U", "demo", "-d",
-                   "processing", "-Atc", "SELECT ST_AsText(ST_MakePoint(7, 47))") == "POINT(7 47)"
+    assert "postgis" not in command("docker", "compose", "config", "--services").splitlines()
     for version in (2, 3):
         until(lambda: not get_json(f"computer/gretl{version}/api/json")["offline"],
               f"Agent gretl{version} did not connect")

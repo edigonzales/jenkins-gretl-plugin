@@ -7,6 +7,7 @@ x-agent: &agent
   depends_on:
     - controller
   restart: on-failure
+  networks: [default, processing]
 x-agent-environment: &agent-environment
   JENKINS_URL: http://controller:8080/jenkins/
   JENKINS_WEB_SOCKET: "true"
@@ -31,7 +32,6 @@ services:
       - secret2:/agent-secrets/gretl2
       - secret3:/agent-secrets/gretl3
       - secret3alt:/agent-secrets/gretl3-alt
-    networks: [default, processing-control]
   gretl2:
     <<: *agent
     environment:
@@ -76,23 +76,8 @@ services:
     image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     ports:
       - 127.0.0.1:${GRETL_DEMO_MAIL_PORT:-18025}:8025
-  postgis:
-    image: sogis/postgis:16-3.4@sha256:92fca8268c7839809f7387a0beddbc53d8b451f7b5338c7f7b6274d523935d6c
-    environment:
-      POSTGRES_DB: processing
-      POSTGRES_USER: demo
-      POSTGRES_PASSWORD: demo
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "demo", "-d", "processing"]
-      interval: 5s
-    volumes:
-      - processing:/var/lib/postgresql/data
-    networks:
-      - processing
-      - processing-control
 networks:
   processing:
-  processing-control:
 volumes:
   controller-home:
   secret2:
@@ -106,4 +91,3 @@ volumes:
     name: ${COMPOSE_PROJECT_NAME}-gretl3-alt-work
   shared:
     name: ${COMPOSE_PROJECT_NAME}-shared
-  processing:

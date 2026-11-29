@@ -1,20 +1,10 @@
-SET LOCAL gretl.processing_schema TO ${processingSchema};
-
 DO '
-DECLARE
-    processing_schema text := current_setting(''gretl.processing_schema'');
-    has_point boolean;
 BEGIN
-    EXECUTE format(
-        ''CREATE TABLE %1$I.gretl_demo_result AS
-          SELECT ST_AsText(location) AS wkt, ST_SRID(location) AS srid
-          FROM %1$I.gretl_demo_point WHERE NOT ST_IsEmpty(location)'',
-        processing_schema
-    );
-    EXECUTE format(
-        ''SELECT EXISTS (SELECT 1 FROM %I.gretl_demo_result)'', processing_schema
-    ) INTO has_point;
-    IF NOT has_point THEN
+    CREATE TABLE gretl_output.gretl_demo_result AS
+    SELECT ST_AsText(location) AS wkt, ST_SRID(location) AS srid
+    FROM gretl_input.gretl_demo_point WHERE NOT ST_IsEmpty(location);
+
+    IF NOT EXISTS (SELECT 1 FROM gretl_output.gretl_demo_result) THEN
         RAISE no_data_found;
     END IF;
 EXCEPTION

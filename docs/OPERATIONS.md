@@ -45,7 +45,7 @@ unclassified:
           memoryMiB: 1024
     processingDatabase:
       branches: [main]
-      databaseUrl: jdbc:postgresql://postgis:5432/processing
+      image: sogis/postgis:16-3.4@sha256:92fca8268c7839809f7387a0beddbc53d8b451f7b5338c7f7b6274d523935d6c
       databaseCredentialsId: demo-processing
     volumes:
       - alias: reference-data
@@ -67,12 +67,22 @@ unclassified:
 
 Für `cpus` und `memoryMiB` gilt je Feld die Reihenfolge vom zentralen `defaults` über `profiles[].defaults` zu `job.yaml.execution`. `limits` legt die zentralen Obergrenzen fest. Wenn für ein Feld nur die Obergrenze gesetzt ist, gilt sie als Containerwert. Ein Job-Override braucht eine Obergrenze für das jeweilige Feld. Jenkins lehnt Überschreitungen vor dem Einreihen ab. Die Startdaten fixieren die wirksamen Werte für den Lauf.
 
-Ein Job mit `processingDatabase: true` braucht einen für seinen Branch freigegebenen Processing-Dienst. Hinterlege den PostgreSQL-Endpunkt und die ID eines Jenkins-Credentials vom Typ Benutzername und Passwort. Controller und GRETL-Container müssen den Endpunkt erreichen können. Das Plugin verwaltet darin die Schemas einzelner Läufe. Verarbeitungsschritte, die nach einer Freigabe auf diesen Zustand angewiesen sind, lesen aus dem expliziten Laufschema und prüfen die benötigten Daten vor der Publikation.
+`processingDatabase` konfiguriert das per Digest fixierte PostGIS-Image, die Branch-Freigabe und eine Jenkins-Credential-ID vom Typ Benutzername und Passwort. Die [Processing-Betriebsregeln](#processing-datenbank-pro-lauf) beschreiben den Start und das Aufräumen.
 
 Stelle Volumes vorab auf dem Docker-Daemon bereit. Ein Job fordert die benötigten Aliase in `volumes` an. Der jeweilige Alias bestimmt den Pfad unter `/gretl-volumes/`. Ohne `readOnly: false` ist der Mount schreibgeschützt. Für schreibbare Aliase desselben physischen Volumes gilt dieselbe deklarierte native Sperre.
 
 `lockResource` in den zentralen oder den Profildefaults legt eine administrative Sperre für weitere externe Schreibziele fest. `execution.lockResource` ergänzt bei Bedarf eine weitere Sperre. Alle diese Sperren müssen unter `locks` für den Branch freigegeben sein. Die Sperren aus den zentralen Defaults, dem Profil und den angeforderten Schreibvolumes gelten verbindlich. Für alle Schreibzugriffe auf dasselbe Ziel verwende denselben nativen Lock. Jenkins erwirbt die erforderlichen Sperren zusammen und hält sie über den Lauf einschliesslich allfälliger Freigabepausen. Bei einem Wechsel der Lock-Zuordnung lass aktive Läufe zuerst abschliessen.
 
-Jenkins serialisiert Läufe desselben Items und verwaltet Workspace-Leases und Aufbewahrung. Der Aufräumschritt entfernt den Checkout des Laufs. Administrativ benannte Volumes bleiben erhalten. `retainedBuilds` setzt beim Anlegen eines Items oder bei fehlender Item-Regel die native Standardaufbewahrung. Die Demo verwendet 50 Läufe und behält die von Jenkins geschützten Referenzläufe. Die Processing-Schema-Lebensdauer und die Grenzen bei einer verweigerten Bereinigung stehen in der [Architektur](ARCHITECTURE.md#container-und-freigabe).
+Jenkins serialisiert Läufe desselben Items und verwaltet Workspace-Leases und Aufbewahrung. Der Aufräumschritt entfernt den Checkout des Laufs. Administrativ benannte Volumes bleiben erhalten. `retainedBuilds` setzt beim Anlegen eines Items oder bei fehlender Item-Regel die native Standardaufbewahrung. Die Demo verwendet 50 Läufe und behält die von Jenkins geschützten Referenzläufe.
 
 `notification` in den zentralen Defaults, den Profildefaults oder `job.yaml.execution` wählt einen unter `notifications` für den Branch freigegebenen Empfänger-Alias. Der spezifischste Wert gilt. Jenkins bestimmt die SMTP-Verbindung und verwendet den nativen Mail-Schritt für Abschlussmeldungen. Die lokale Demo liefert ausschliesslich an den synthetischen Mailpit-Briefkasten unter [localhost:18025](http://localhost:18025/). `GRETL_DEMO_MAIL_PORT` ändert den lokalen HTTP-Port zum Testbriefkasten. Der Mail-Schritt erhält eine eigene Frist von 30 Sekunden. Fehlgeschlagene Benachrichtigungen sind im Run-Log sichtbar und das fachliche Resultat bleibt erhalten. [Jenkins Mailer](https://plugins.jenkins.io/mailer/) · [Mailpit 1.34.0](https://github.com/axllent/mailpit/releases/tag/v1.34.0)
+
+## Processing-Datenbank pro Lauf
+
+Die Pipeline startet PostGIS vor dem ersten GRETL-Task eines Jobs mit `processingDatabase: true` und wartet höchstens 90 Sekunden auf den TCP-Bereitschaftstest. Sie übergibt die Verbindung zur Datenbank `processing` und die Processing-Credentials an die GRETL-Tasks. Der Job legt seine Schemas und Daten selbst an. Verwende Credentials eigens für die temporären Processing-Datenbanken. Plane Credential-Wechsel nach Abschluss der Läufe, die die bisherige Referenz verwenden.
+
+Container, internes Netz und Datenvolume gehören zu einem Lauf. Sie bleiben während der Freigabe bestehen und belegen dabei keinen Jenkins-Executor. Für eine datenbankgebundene Fortsetzung und für die Bereinigung braucht der Agent Zugriff auf den ursprünglich gewählten Docker-Daemon. In der Demo verwenden `gretl3` und der Ersatzagent `gretl3-alt` denselben Daemon. Eine Fortsetzung mit gesicherten Dateien kann auch nach Verlust der Processing-DB gelingen. Ein fehlgeschlagener Datenbankzugriff stoppt die nachfolgenden Publikationsschritte.
+
+Die Bereinigung läuft ausserhalb des regulären Job-Timeouts und hat höchstens zwei Minuten. Sie entfernt die dem Lauf zugeordneten Ressourcen, auch nach einem Abbruch oder einem fehlgeschlagenen Datenbankstart. Falls sie aussteht, erscheint ein entsprechender Hinweis mit Laufkennung und Ressourcen im Laufprotokoll. Ein sonst erfolgreicher Lauf mit unbestätigter Bereinigung erhält einen Fehler vor dem Erfolgs-Folgestart. Ein bestehender Fehler oder Abbruch behält sein Ergebnis.
+
+Für eine gezielte Betriebsbereinigung prüfe, ob der Lauf beendet ist, und ermittle den Docker-Daemon aus den Laufangaben. Gleiche die einzelnen Container-, Volume- und Netz-Namen sowie das Docker-Label `ch.so.agi.gretl.processing-run` mit der betroffenen Laufkennung ab. Entferne zuerst den zugeordneten Container und danach sein Volume und Netz. Ein globales Pruning kann Ressourcen anderer Läufe erfassen.

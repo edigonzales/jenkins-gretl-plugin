@@ -121,7 +121,7 @@ unclassified:
           memoryMiB: 896
     processingDatabase:
       branches: [main]
-      databaseUrl: jdbc:postgresql://postgis:5432/processing
+      image: sogis/postgis:16-3.4@sha256:92fca8268c7839809f7387a0beddbc53d8b451f7b5338c7f7b6274d523935d6c
       databaseCredentialsId: demo-processing
     volumes:
       - alias: shared
