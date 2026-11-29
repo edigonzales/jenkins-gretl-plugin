@@ -1,8 +1,7 @@
-version: 1
+version: 2
 name: Prüfstand erneut prüfen
 description: Ergänzt bei jeder erneuten Prüfung eine Runde und publiziert den bestätigten Prüfstand.
 tags: [Datei, Freigabe]
-nodeLabel: demo-gretl3
 profile: gretl3
 timeoutMinutes: 15
 steps:

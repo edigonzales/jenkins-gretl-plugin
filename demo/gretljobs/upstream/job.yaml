@@ -1,8 +1,7 @@
-version: 1
+version: 2
 name: Vorgänger mit Folgestart
 description: Komprimiert eine Eingabe und übergibt sie bei Erfolg an einen eigenen Folgelauf.
 tags: [Automation]
-nodeLabel: demo-gretl3
 profile: gretl3
 timeoutMinutes: 10
 parameters:

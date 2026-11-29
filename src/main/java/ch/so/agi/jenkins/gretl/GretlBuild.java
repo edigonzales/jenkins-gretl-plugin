@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import jenkins.agents.ControllerToAgentFileCallable;
 import jenkins.plugins.git.GitSCMSource;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
@@ -38,7 +37,7 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
     private final String nodeLabel;
     private final String databaseUrl;
     private final String databaseCredentialsId;
-    private final String lockResource;
+    private final List<String> lockResources;
     private final String notificationTo;
     private final List<String> resourceEnvironment;
     private final String pluginVersion;
@@ -57,7 +56,7 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
             String revision,
             String jobPath,
             JsonNode definition,
-            GretlConfiguration.Profile profile,
+            GretlExecution execution,
             String pluginVersion,
             String formId,
             JobInputs.Bound inputs) {
@@ -66,19 +65,14 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
         this.branch = branch;
         this.revision = revision;
         this.jobPath = jobPath;
-        this.image = profile.getImage();
-        this.nodeLabel = profile.getNodeLabel();
-        this.databaseUrl = profile.getDatabaseUrl();
-        this.databaseCredentialsId = profile.getDatabaseCredentialsId();
-        this.lockResource = profile.getLockResource();
-        this.notificationTo = profile.getNotificationTo();
-        var mounts = profile.getVolumes().stream().map(volume ->
-                "type=volume,source=" + volume.getName() + ",target=/gretl-volumes/" + volume.getTarget()
-                        + ",volume-nocopy" + (volume.getReadOnly() ? ",readonly" : "")).toList();
-        this.resourceEnvironment = new ArrayList<>(List.of(
-                "GRETL_CPUS=" + Objects.toString(profile.getCpus(), ""),
-                "GRETL_MEMORY_MIB=" + Objects.toString(profile.getMemoryMiB(), ""),
-                "GRETL_VOLUME_MOUNTS=" + String.join(" ", mounts)));
+        this.image = execution.profile().getImage();
+        this.nodeLabel = execution.profile().getNodeLabel();
+        var database = execution.database();
+        this.databaseUrl = database == null ? null : database.getDatabaseUrl();
+        this.databaseCredentialsId = database == null ? null : database.getDatabaseCredentialsId();
+        this.lockResources = new ArrayList<>(execution.lockResources());
+        this.notificationTo = execution.notificationTo();
+        this.resourceEnvironment = new ArrayList<>(execution.environment());
         this.pluginVersion = pluginVersion;
         this.timeoutMinutes = JobDefinition.timeout(definition);
         this.definition = JobDefinition.snapshot(definition);
@@ -274,8 +268,8 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
         return databaseCredentialsId;
     }
 
-    public String getLockResource() {
-        return lockResource;
+    public List<String> getLockResources() {
+        return lockResources == null ? List.of() : List.copyOf(lockResources);
     }
 
     public String getNotificationTo() {

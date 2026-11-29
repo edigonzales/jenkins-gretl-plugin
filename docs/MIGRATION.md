@@ -20,9 +20,9 @@
 | `alw_fruchtfolgeflaechen`, `arp_nutzungsplanung_import` | Explizite Wiederholungs-Tasks mit neuen Inputs. Der freigegebene Run setzt die Publikation fort. |
 | `triggers.upstream` | Die expliziten Zielzuordnungen werden bei den Vorgängern deklariert. Mehrere Vorgänger lösen unabhängig aus. |
 | `triggers.cron`, Produktionsschalter im Generator | Jenkins-Zeitplan und administrativ freigegebener Branch-/Umgebungskontext. |
-| `xy_jenkinsfile_template_processing`, PostGIS im Pod | Optionales administratives Processing-Profil mit Gradle-Verbindungsparametern. Benötigter Zustand bleibt bis zum Laufabschluss verfügbar. Die Demo speichert ihn ausserhalb des Agents. Ein Verlust beendet den betroffenen Lauf vor der Publikation. |
-| `nodeLabel`, GRETL-Versionswechsel, CPU-/RAM-Einstellungen im Deployment | Verpflichtendes explizites Label und erlaubtes Profil. Bestehende Alias- und Ressourcenzuordnungen prüft die Administration. |
-| `agi_dummy_pvc`, `arp_nutzungsplanung_pub`, Datahub-Unterpfad | Benannte Volumes aus administrativen Profilen. Ein gemeinsames Schreibziel benötigt bei Konkurrenz denselben Jenkins-Lock. |
+| `xy_jenkinsfile_template_processing`, PostGIS im Pod | `processingDatabase: true` beantragt ein Schema im administrativ freigegebenen Processing-Dienst. Benötigter Zustand bleibt bis zum Laufabschluss verfügbar. Die Demo speichert ihn ausserhalb des Agents. Ein Verlust beendet den betroffenen Lauf vor der Publikation. |
+| `nodeLabel`, GRETL-Versionswechsel, CPU-/RAM-Einstellungen im Deployment | Das Profil liefert Label und Image. Jenkins definiert Ressourcen-Defaults und Obergrenzen. Zulässige Jobs können die Defaults ändern. |
+| `agi_dummy_pvc`, `arp_nutzungsplanung_pub`, Datahub-Unterpfad | Der Job fordert Volume-Aliase an. Jenkins verwaltet zugehörige Mounts und Branch-Freigaben. Ein gemeinsames Schreibziel benötigt denselben nativen Jenkins-Lock. |
 | `afu_bootsanbindeplaetze_mfk`, `afu_bootsanbindeplaetze_sap`, `agi_schema_dump` | Deklarierte Resultate und native Jenkins-Artefakte. Zugriff folgt Item-Leserecht. |
 | `authorization.permissions` und Abteilungsgruppen | Rechte werden in der administrativen Jenkins-Konfiguration den nativen Items zugeordnet. Die Jobdatei beschränkt gegebenenfalls Freigebende. |
 | `logRotator.numToKeep`, `disableConcurrentBuilds`, Timeout und `emailext` | Native Aufbewahrung, Konkurrenzregeln, Laufzeitlimit und administrativ zugeordnete Benachrichtigung. |
@@ -31,4 +31,13 @@
 
 ## Job umstellen
 
-Ergänze `job.yaml` neben `build.gradle`. Überführe die tatsächlich benötigten Startwerte, Tasks und Artefakte und verifiziere die Propertynamen. Lege ein explizites Label und ein zugelassenes Profil fest. Prüfe beim bisherigen Jenkinsfile vor allem das Arbeitsverzeichnis, den Dateipfad, externe Datenbankabhängigkeiten und die Trennung vor und nach einem Input. Prüfe das Resultat in einer Testumgebung, bevor die Administration Zeitpläne und Zielzugriff produktiv freigibt.
+Ergänze `job.yaml` neben `build.gradle`. Überführe die tatsächlich benötigten Startwerte, Tasks und Artefakte und verifiziere die Propertynamen. Wähle ein zugelassenes Profil und fordere die benötigten Ressourcen ausdrücklich an. Prüfe beim bisherigen Jenkinsfile vor allem das Arbeitsverzeichnis, den Dateipfad, externe Datenbankabhängigkeiten und die Trennung vor und nach einem Input. Prüfe das Resultat in einer Testumgebung, bevor die Administration Zeitpläne und Zielzugriff produktiv freigibt.
+
+## Jobvertrag V1 auf V2 umstellen
+
+1. Lass vor dem Plugin-Upgrade alle aktiven, eingereihten und auf Freigabe wartenden Läufe abschliessen. Abgeschlossene Läufe bleiben in der nativen Jenkins-Historie lesbar.
+2. Stelle JCasC und die betroffenen Git-Branches gemeinsam um. Verschiebe die Processing-Verbindung aus den alten Profilen nach `unclassified.gretl.processingDatabase`. Übertrage Volumes in den zentralen Katalog. Setze für jede Ressource eine zu ihren bisherigen Zugriffsgrenzen passende Branchliste und behalte native Locks für geteilte Schreibziele bei.
+3. Setze in jeder Jobdefinition `version: 2` und entferne das dortige `nodeLabel`. Wähle ein Laufzeitprofil mit dem gewünschten administrativen Label und Image. In der Demo ersetzen `gretl3` und die expliziten Ressourcenangaben die bisherigen Profile `gretl3-db` und `gretl3-shared`. Jobs mit Processing-Bedarf erhalten `processingDatabase: true`. Trage Volume-Aliase unter `volumes` ein. Wenn ein Alias vom bisherigen Volume-Ziel abweicht, passe die Dateipfade in den Tasks an.
+4. Übertrage CPU und RAM in die zentralen oder profilspezifischen `defaults`. Lege die zentralen `limits` für Job-Overrides fest. Lege Empfänger unter `notifications` ab und verweise mit `notification` auf den Alias. Aktualisiere die Liste `scheduleProfiles` nach einer Profilumbenennung und prüfe die freigegebenen Branch-/Profilkombinationen.
+
+V1-Definitionen liefern im Katalog einen Migrationshinweis. Der neue [Jobvertrag](../schema/README.md) beschreibt die Felder. Die [Betriebsanleitung](OPERATIONS.md#ressourcen-und-lebensdauer) enthält JCasC-Beispiele.

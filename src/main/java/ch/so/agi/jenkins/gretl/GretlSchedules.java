@@ -76,13 +76,13 @@ public final class GretlSchedules extends AsyncPeriodicWork {
             if (!cron.check(slot)) {
                 return;
             }
-            var profile = snapshot.profile(job, definition, config);
+            var execution = snapshot.execution(job, definition, config);
             var values = GretlAutomation.literals(schedule.path("parameters"));
             long minute = Math.floorDiv(slot.getTimeInMillis(), MIN);
             String key = "schedule\0" + snapshot.source().getRemote() + '\0'
                     + snapshot.branch() + '\0' + job + '\0' + minute;
             String startId = GretlAutomation.startId(key);
-            long queueId = GretlAutomation.enqueue(snapshot, job, definition, profile, values, startId,
+            long queueId = GretlAutomation.enqueue(snapshot, job, definition, execution, values, startId,
                     new TimerTriggerCause());
             listener.getLogger().printf("GRETL-Zeitplan %s · %s · Queue #%d%n", snapshot.branch(), job, queueId);
         } catch (IOException | IllegalArgumentException | GitException invalid) {

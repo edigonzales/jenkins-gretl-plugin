@@ -564,8 +564,7 @@ for (const resource of ["Schema", "Tabelle"]) {
       await reviewer.page.goto(view("run", run), {waitUntil: "domcontentloaded"});
       await reviewer.page.getByRole("button", {name: "Freigeben", exact: true}).click();
       const failed = await waitDetail(reviewer.context.request, run, "FAILURE");
-      const stateCheck = resource === "Tabelle" ? "PostGIS-Verarbeitungsstand prüfen" : "Verarbeitungsdaten prüfen";
-      expect(failed.stages).toContainEqual({name: stateCheck, status: "FAILURE"});
+      expect(failed.stages).toContainEqual({name: "PostGIS-Verarbeitungsstand prüfen", status: "FAILURE"});
       expectNoPublication(failed);
       expect(await consoleText(reviewer.context.request, failed))
         .toContain("Der für die Fortsetzung benötigte Processing-Zustand fehlt");
@@ -581,6 +580,57 @@ for (const resource of ["Schema", "Tabelle"]) {
     }
   });
 }
+
+test("Dateifreigabe läuft nach Verlust des nur zur Vorbereitung benötigten Schemas weiter", async ({browser}) => {
+  test.setTimeout(210_000);
+  const admin = await apiUser(adminUser);
+  const job = "review_file_processing_" + randomUUID().slice(0, 8);
+  let starter, reviewer, run, sourceChange;
+  try {
+    sourceChange = fixtureCommit([
+      `cp -R review ${job}`,
+      `sed -i '/^profile:/a\\processingDatabase: true\\nvolumes: [reference]' ${job}/job.yaml`,
+      `sed -i '/^steps:$/a\\  - name: PostGIS nur zur Vorbereitung verwenden\\n    task: prepareDatabase' ${job}/job.yaml`,
+      `cat >> ${job}/build.gradle <<'GRETL_GRADLE'`,
+      "",
+      "apply from: '../database_processing/tasks.gradle'",
+      "",
+      "tasks.named('createState') {",
+      "    doFirst { assert file('/gretl-volumes/reference/input.txt').isFile() }",
+      "}",
+      "GRETL_GRADLE",
+    ]);
+    starter = await browserUser(browser, starterUser);
+    run = await startJob(starter.page, job);
+    const pending = await waitDetail(starter.context.request, run, "REVIEW");
+    expect(pending.stages).toContainEqual({name: "PostGIS nur zur Vorbereitung verwenden", status: "SUCCESS"});
+    const schema = expectProcessingState(run);
+    await waitWithoutExecutor(admin, "gretl3");
+    processingSql(`DROP TABLE "${schema}".gretl_demo_point RESTRICT; DROP SCHEMA "${schema}" RESTRICT`);
+    expect(schemaOwner(schema)).toBe("");
+
+    reviewer = await browserUser(browser, reviewerUser);
+    await reviewer.page.goto(view("run", run), {waitUntil: "domcontentloaded"});
+    await reviewer.page.getByRole("button", {name: "Freigeben", exact: true}).click();
+    const completed = await waitDetail(reviewer.context.request, run, "SUCCESS");
+    expect(completed).toMatchObject({number: run.number, revision: pending.revision});
+    expect(await artifact(reviewer.context.request, completed, "result.txt.gz"))
+      .toBe("Prüfstand: Zürich West\nFreigabe verbindlich.\n");
+    await expectProcessingCleanup(schema);
+  } finally {
+    await starter?.context.close();
+    await reviewer?.context.close();
+    try {
+      await stopRemainingRun(admin, run);
+    } finally {
+      try {
+        if (sourceChange) restoreFixture(sourceChange);
+      } finally {
+        await admin.dispose();
+      }
+    }
+  }
+});
 
 test("Processing-Bereinigung erhält Objekte ausserhalb des laufbezogenen Schemas", async ({browser}) => {
   test.setTimeout(210_000);

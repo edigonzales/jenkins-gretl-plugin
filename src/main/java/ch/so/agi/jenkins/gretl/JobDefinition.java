@@ -70,6 +70,9 @@ final class JobDefinition {
         if (definition == null || definition.isMissingNode()) {
             throw error(path, "job.yaml", "Die Datei enthält keine Definition.");
         }
+        if (definition.path("version").isIntegralNumber() && definition.path("version").intValue() == 1) {
+            throw error(path, "version", "Bitte auf version: 2 umstellen, nodeLabel entfernen und benötigte Ressourcen deklarieren.");
+        }
         var errors = SCHEMA.validate(definition);
         if (!errors.isEmpty()) {
             var first = errors.get(0);
@@ -80,40 +83,22 @@ final class JobDefinition {
             checkStepNames(path, "steps.review.repeat", step.path("review").path("repeat"));
         }
         JobInputs.checkSchema(path, definition);
+        if (definition.path("processingDatabase").asBoolean()) {
+            for (JsonNode parameter : definition.path("parameters")) {
+                for (String field : List.of("property", "originalNameProperty")) {
+                    String property = parameter.path(field).asText().toLowerCase(Locale.ROOT);
+                    if (DATABASE_PROPERTIES.contains(property)) {
+                        throw error(path, "parameters." + field, "Die Property ist für die Processing-DB reserviert.");
+                    }
+                }
+            }
+        }
         GretlAutomation.validate(path, definition);
         return definition;
     }
 
     static Map<String, Object> snapshot(JsonNode definition) {
         return YAML.convertValue(definition, new TypeReference<LinkedHashMap<String, Object>>() {});
-    }
-
-    static GretlConfiguration.Profile profile(
-            String path, String branch, JsonNode definition, List<GretlConfiguration.Profile> profiles) {
-        String name = definition.get("profile").asText();
-        String label = definition.get("nodeLabel").asText();
-        for (GretlConfiguration.Profile profile : profiles) {
-            if (profile.getName().equals(name)) {
-                if (!profile.allowsBranch(branch)) {
-                    throw error(path, "profile", "Das Profil „" + name + "“ ist für diesen Branch nicht zugelassen.");
-                }
-                if (profile.getNodeLabel().equals(label)) {
-                    if (profile.getDatabaseUrl() != null) {
-                        for (JsonNode parameter : definition.path("parameters")) {
-                            for (String field : List.of("property", "originalNameProperty")) {
-                                String property = parameter.path(field).asText().toLowerCase(Locale.ROOT);
-                                if (DATABASE_PROPERTIES.contains(property)) {
-                                    throw error(path, "parameters." + field, "Die Property ist für die Datenbank reserviert.");
-                                }
-                            }
-                        }
-                    }
-                    return profile;
-                }
-                throw error(path, "nodeLabel", "Das Label „" + label + "“ ist für das Profil „" + name + "“ nicht zugelassen.");
-            }
-        }
-        throw error(path, "profile", "Das Profil „" + name + "“ ist nicht zugelassen.");
     }
 
     static int timeout(JsonNode definition) {
@@ -135,9 +120,9 @@ final class JobDefinition {
     }
 
     private static Schema loadSchema() {
-        try (InputStream input = JobDefinition.class.getResourceAsStream("job-v1.schema.json")) {
+        try (InputStream input = JobDefinition.class.getResourceAsStream("job-v2.schema.json")) {
             if (input == null) {
-                throw new IOException("job-v1.schema.json fehlt im Plugin.");
+                throw new IOException("job-v2.schema.json fehlt im Plugin.");
             }
             return SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(input);
         } catch (IOException e) {

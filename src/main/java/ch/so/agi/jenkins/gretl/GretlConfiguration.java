@@ -31,6 +31,13 @@ public final class GretlConfiguration extends GlobalConfiguration {
     private int retainedBuilds = 50;
     private List<Profile> profiles = new ArrayList<>();
 
+    private ExecutionDefaults defaults;
+    private ResourceLimits limits;
+    private ProcessingDatabase processingDatabase;
+    private List<Volume> volumes;
+    private List<Notification> notifications;
+    private List<WriteLock> locks;
+
     public GretlConfiguration() {
         load();
     }
@@ -210,35 +217,104 @@ public final class GretlConfiguration extends GlobalConfiguration {
 
     @DataBoundSetter
     public void setProfiles(List<Profile> profiles) {
-        Set<String> names = new HashSet<>();
+        requireUnique(profiles.stream().map(Profile::getName).toList(), "profiles");
+        this.profiles = new ArrayList<>(profiles);
+        save();
+    }
+
+    public ExecutionDefaults getDefaults() {
+        return defaults;
+    }
+
+
+    @DataBoundSetter
+    public void setDefaults(ExecutionDefaults defaults) {
+        this.defaults = defaults;
+        save();
+    }
+
+    public ResourceLimits getLimits() {
+        return limits;
+    }
+
+
+    @DataBoundSetter
+    public void setLimits(ResourceLimits limits) {
+        this.limits = limits;
+        save();
+    }
+
+    public ProcessingDatabase getProcessingDatabase() {
+        return processingDatabase;
+    }
+
+
+    @DataBoundSetter
+    public void setProcessingDatabase(ProcessingDatabase processingDatabase) {
+        this.processingDatabase = processingDatabase;
+        save();
+    }
+
+    public List<Volume> getVolumes() {
+        return volumes == null ? List.of() : List.copyOf(volumes);
+    }
+
+
+    @DataBoundSetter
+    public void setVolumes(List<Volume> volumes) {
+        requireUnique(volumes.stream().map(Volume::getAlias).toList(), "volumes");
         var volumeLocks = new HashMap<String, String>();
-        for (Profile profile : profiles) {
-            if (!names.add(profile.getName())) {
-                throw new IllegalArgumentException("Doppeltes GRETL-Profil: " + profile.getName());
-            }
-            if ((profile.getDatabaseUrl() == null) != (profile.getDatabaseCredentialsId() == null)) {
-                throw new IllegalArgumentException(
-                        "databaseUrl und databaseCredentialsId müssen im Profil " + profile.getName()
-                                + " gemeinsam gesetzt werden.");
-            }
-            for (Volume volume : profile.getVolumes()) {
-                if (volume.getReadOnly()) {
-                    continue;
-                }
-                String lock = profile.getLockResource();
-                if (lock == null) {
+        for (Volume volume : volumes) {
+            if (!volume.getReadOnly()) {
+                String previous = volumeLocks.putIfAbsent(volume.getName(), volume.getLockResource());
+                if (previous != null && !previous.equals(volume.getLockResource())) {
                     throw new IllegalArgumentException(
-                            "Ein schreibbares Volume benötigt lockResource im Profil " + profile.getName() + ".");
-                }
-                String previous = volumeLocks.putIfAbsent(volume.getName(), lock);
-                if (previous != null && !previous.equals(lock)) {
-                    throw new IllegalArgumentException(
-                            "Schreibprofile für Volume " + volume.getName() + " benötigen denselben lockResource.");
+                            "Schreibzugriffe auf Volume " + volume.getName() + " benötigen denselben lockResource.");
                 }
             }
         }
-        this.profiles = new ArrayList<>(profiles);
+        this.volumes = new ArrayList<>(volumes);
         save();
+    }
+
+    public List<Notification> getNotifications() {
+        return notifications == null ? List.of() : List.copyOf(notifications);
+    }
+
+    @DataBoundSetter
+    public void setNotifications(List<Notification> notifications) {
+        requireUnique(notifications.stream().map(Notification::getAlias).toList(), "notifications");
+        this.notifications = new ArrayList<>(notifications);
+        save();
+    }
+
+    public List<WriteLock> getLocks() {
+        return locks == null ? List.of() : List.copyOf(locks);
+    }
+
+
+    @DataBoundSetter
+    public void setLocks(List<WriteLock> locks) {
+        requireUnique(locks.stream().map(WriteLock::getName).toList(), "locks");
+        this.locks = new ArrayList<>(locks);
+        save();
+    }
+
+    private static void requireUnique(List<String> names, String field) {
+        if (new HashSet<>(names).size() != names.size()) {
+            throw new IllegalArgumentException(field + " benötigt eindeutige Namen.");
+        }
+    }
+
+    static boolean allowsBranch(List<String> branches, String branch) {
+        return branches.contains("*") || branches.contains(branch);
+    }
+
+    private static String identifier(String value, String field) {
+        if (value == null || !IDENTIFIER.matcher(value).matches()) {
+            throw new IllegalArgumentException(field + " benötigt einen einzelnen Bezeichner.");
+        }
+        return value;
     }
 
     public static final class Profile {
@@ -246,24 +322,15 @@ public final class GretlConfiguration extends GlobalConfiguration {
         private final String nodeLabel;
         private final String image;
         private final List<String> branches;
-        private String databaseUrl;
-        private String databaseCredentialsId;
-        private Integer cpus;
-        private Integer memoryMiB;
-        private String lockResource;
-        private List<Volume> volumes;
-        private String notificationTo;
+        private ExecutionDefaults defaults;
 
         @DataBoundConstructor
         public Profile(String name, String nodeLabel, String image, List<String> branches) {
-            if (!IDENTIFIER.matcher(name).matches() || !IDENTIFIER.matcher(nodeLabel).matches()) {
-                throw new IllegalArgumentException("Profilname und nodeLabel müssen einzelne Bezeichner sein.");
-            }
-            if (!IMAGE.matcher(image).matches()) {
+            this.name = identifier(name, "Profilname");
+            this.nodeLabel = identifier(nodeLabel, "nodeLabel");
+            if (image == null || !IMAGE.matcher(image).matches()) {
                 throw new IllegalArgumentException("image benötigt das Original-GRETL-Image 2 oder 3 mit SHA-256-Digest.");
             }
-            this.name = name;
-            this.nodeLabel = nodeLabel;
             this.image = image;
             this.branches = validateBranchSelection(branches);
         }
@@ -276,31 +343,33 @@ public final class GretlConfiguration extends GlobalConfiguration {
             return nodeLabel;
         }
 
-        public List<String> getBranches() {
-            return List.copyOf(branches);
-        }
-
-        boolean allowsBranch(String branch) {
-            return branches.contains("*") || branches.contains(branch);
-        }
-
         public String getImage() {
             return image;
         }
 
-        public String getDatabaseUrl() {
-            return databaseUrl;
+        public List<String> getBranches() {
+            return List.copyOf(branches);
         }
 
+        public ExecutionDefaults getDefaults() {
+            return defaults;
+        }
+
+
         @DataBoundSetter
-        public void setDatabaseUrl(String databaseUrl) {
-            if (databaseUrl == null || databaseUrl.isBlank()) {
-                this.databaseUrl = null;
-                return;
-            }
+        public void setDefaults(ExecutionDefaults defaults) { this.defaults = defaults; }
+    }
+
+    public static final class ProcessingDatabase {
+        private final String databaseUrl;
+        private final String databaseCredentialsId;
+        private final List<String> branches;
+
+        @DataBoundConstructor
+        public ProcessingDatabase(String databaseUrl, String databaseCredentialsId, List<String> branches) {
             String message = "databaseUrl benötigt eine PostgreSQL-JDBC-Adresse mit Host und Datenbank. "
                     + "Als Option ist sslmode zulässig. Zugangsdaten kommen aus Jenkins Credentials.";
-            if (!databaseUrl.startsWith("jdbc:postgresql://")) {
+            if (databaseUrl == null || !databaseUrl.startsWith("jdbc:postgresql://")) {
                 throw new IllegalArgumentException(message);
             }
             URI address;
@@ -321,115 +390,166 @@ public final class GretlConfiguration extends GlobalConfiguration {
                     || (options != null && !options.matches("sslmode=(disable|allow|prefer|require|verify-ca|verify-full)"))) {
                 throw new IllegalArgumentException(message);
             }
+            if (databaseCredentialsId == null || databaseCredentialsId.isBlank()) {
+                throw new IllegalArgumentException("Die Processing-DB benötigt eine Jenkins-Credential-ID.");
+            }
             this.databaseUrl = databaseUrl;
+            this.databaseCredentialsId = databaseCredentialsId;
+            this.branches = validateBranchSelection(branches);
+        }
+
+        public String getDatabaseUrl() {
+            return databaseUrl;
         }
 
         public String getDatabaseCredentialsId() {
             return databaseCredentialsId;
         }
 
-        @DataBoundSetter
-        public void setDatabaseCredentialsId(String databaseCredentialsId) {
-            this.databaseCredentialsId = databaseCredentialsId == null || databaseCredentialsId.isBlank()
-                    ? null
-                    : databaseCredentialsId;
+        public List<String> getBranches() {
+            return List.copyOf(branches);
+        }
+
+    }
+
+    public static class ResourceLimits {
+        private final Integer cpus;
+        private final Integer memoryMiB;
+
+        @DataBoundConstructor
+        public ResourceLimits(Integer cpus, Integer memoryMiB) {
+            if (cpus != null && cpus < 1) {
+                throw new IllegalArgumentException("cpus benötigt eine positive ganze Zahl.");
+            }
+            if (memoryMiB != null && memoryMiB < 6) {
+                throw new IllegalArgumentException("memoryMiB benötigt mindestens 6 MiB.");
+            }
+            this.cpus = cpus;
+            this.memoryMiB = memoryMiB;
         }
 
         public Integer getCpus() {
             return cpus;
         }
 
-        @DataBoundSetter
-        public void setCpus(Integer cpus) {
-            if (cpus != null && cpus < 1) {
-                throw new IllegalArgumentException("cpus benötigt eine positive ganze Zahl.");
-            }
-            this.cpus = cpus;
-        }
-
         public Integer getMemoryMiB() {
             return memoryMiB;
         }
 
-        @DataBoundSetter
-        public void setMemoryMiB(Integer memoryMiB) {
-            if (memoryMiB != null && memoryMiB < 6) {
-                throw new IllegalArgumentException("memoryMiB benötigt mindestens 6 MiB.");
-            }
-            this.memoryMiB = memoryMiB;
+    }
+
+    public static final class ExecutionDefaults extends ResourceLimits {
+        private final String notification;
+        private final String lockResource;
+
+        @DataBoundConstructor
+        public ExecutionDefaults(Integer cpus, Integer memoryMiB, String notification, String lockResource) {
+            super(cpus, memoryMiB);
+            this.notification = notification == null ? null : identifier(notification, "notification");
+            this.lockResource = lockResource == null ? null : identifier(lockResource, "lockResource");
+        }
+
+        public String getNotification() {
+            return notification;
         }
 
         public String getLockResource() {
             return lockResource;
         }
 
-        @DataBoundSetter
-        public void setLockResource(String lockResource) {
-            if (lockResource != null && !IDENTIFIER.matcher(lockResource).matches()) {
-                throw new IllegalArgumentException("lockResource benötigt einen einzelnen Ressourcennamen.");
-            }
-            this.lockResource = lockResource;
-        }
-
-        public List<Volume> getVolumes() {
-            return volumes == null ? List.of() : List.copyOf(volumes);
-        }
-
-        @DataBoundSetter
-        public void setVolumes(List<Volume> volumes) {
-            Set<String> targets = new HashSet<>();
-            for (Volume volume : volumes) {
-                if (!targets.add(volume.getTarget())) {
-                    throw new IllegalArgumentException("Doppeltes Volume-Ziel im Profil " + name + ": " + volume.getTarget());
-                }
-            }
-            this.volumes = new ArrayList<>(volumes);
-        }
-
-        public String getNotificationTo() {
-            return notificationTo;
-        }
-
-        @DataBoundSetter
-        public void setNotificationTo(String notificationTo) {
-            if (notificationTo == null || notificationTo.isBlank()) {
-                this.notificationTo = null;
-                return;
-            }
-            if (notificationTo.length() > 254
-                    || !notificationTo.matches("[A-Za-z0-9._+%-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+")) {
-                throw new IllegalArgumentException("notificationTo benötigt eine einzelne E-Mail-Adresse.");
-            }
-            this.notificationTo = notificationTo;
-        }
     }
 
     public static final class Volume {
+        private final String alias;
         private final String name;
-        private final String target;
+        private final List<String> branches;
         private final Boolean readOnly;
+        private final String lockResource;
 
         @DataBoundConstructor
-        public Volume(String name, String target, Boolean readOnly) {
-            if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9_.-]+")
-                    || target == null || !IDENTIFIER.matcher(target).matches()) {
-                throw new IllegalArgumentException("Ein Volume benötigt einen Docker-Namen und einen einzelnen Zielalias.");
+        public Volume(String alias, String name, List<String> branches, Boolean readOnly, String lockResource) {
+            this.alias = identifier(alias, "Volume-Alias");
+            if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9_.-]+")) {
+                throw new IllegalArgumentException("Ein Volume benötigt einen gültigen Docker-Namen.");
             }
             this.name = name;
-            this.target = target;
+            this.branches = validateBranchSelection(branches);
             this.readOnly = readOnly == null || readOnly;
+            if (!this.readOnly && lockResource == null) {
+                throw new IllegalArgumentException("Schreibbares Volume „" + alias + "“ benötigt lockResource.");
+            }
+            this.lockResource = lockResource == null ? null : identifier(lockResource, "lockResource");
+        }
+
+        public String getAlias() {
+            return alias;
         }
 
         public String getName() {
             return name;
         }
 
-        public String getTarget() {
-            return target;
+        public List<String> getBranches() {
+            return List.copyOf(branches);
         }
 
         public Boolean getReadOnly() {
             return readOnly;
         }
+
+        public String getLockResource() {
+            return lockResource;
+        }
+
+    }
+
+    public static final class Notification {
+        private final String alias;
+        private final String to;
+        private final List<String> branches;
+
+        @DataBoundConstructor
+        public Notification(String alias, String to, List<String> branches) {
+            this.alias = identifier(alias, "Benachrichtigungsalias");
+            if (to == null || to.length() > 254
+                    || !to.matches("[A-Za-z0-9._+%-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+")) {
+                throw new IllegalArgumentException("to benötigt eine einzelne E-Mail-Adresse.");
+            }
+            this.to = to;
+            this.branches = validateBranchSelection(branches);
+        }
+
+        public String getAlias() {
+            return alias;
+        }
+
+        public String getTo() {
+            return to;
+        }
+
+        public List<String> getBranches() {
+            return List.copyOf(branches);
+        }
+
+    }
+
+    public static final class WriteLock {
+        private final String name;
+        private final List<String> branches;
+
+        @DataBoundConstructor
+        public WriteLock(String name, List<String> branches) {
+            this.name = identifier(name, "Sperrname");
+            this.branches = validateBranchSelection(branches);
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public List<String> getBranches() {
+            return List.copyOf(branches);
+        }
+
     }
 }

@@ -1,8 +1,7 @@
-version: 1
+version: 2
 name: Datei prüfen und freigeben
 description: Erstellt einen Prüfstand und publiziert ihn nach der Freigabe.
 tags: [Datei, Freigabe]
-nodeLabel: demo-gretl3
 profile: gretl3
 timeoutMinutes: 15
 steps:

@@ -40,6 +40,11 @@ def expect_http(status, field, operation):
         raise AssertionError(f"Expected HTTP {status} with {field}")
 
 
+def admin_script(script):
+    output = post("scriptText", urlencode({"script": script + "\nprintln 'GRETL_TEST_OK'"}).encode()).decode()
+    assert "GRETL_TEST_OK" in output.splitlines(), output
+
+
 def verify_artifact(job, queued, expected=None):
     number = until(
         lambda: get_json(f"queue/item/{queued['queueId']}/api/json").get("executable", {}).get("number"),
@@ -98,13 +103,20 @@ def fixture_commit(branch, changes):
 def invalid_definitions():
     branch = "refs/heads/main"
     marker = uuid.uuid4().hex[:10]
-    names = [f"invalid_{case}_{marker}" for case in ("missing", "empty", "forbidden")]
     source = (ROOT / "demo" / "gretljobs" / "simple_gretl3" / "job.yaml").read_text()
-    label = "nodeLabel: demo-gretl3\n"
-    cases = (source.replace(label, ""), source.replace(label, "nodeLabel: ''\n"),
-             source.replace(label, "nodeLabel: built-in\n"))
+    cases = {
+        "legacy": (source.replace("version: 2", "version: 1"), "version"),
+        "label": (source + "nodeLabel: demo-gretl3\n", "nodeLabel"),
+        "controller": (source.replace("profile: gretl3", "profile: test-controller"), "nodeLabel"),
+        "volume": (source + "volumes: [reference, absent-volume]\n", "volumes"),
+        "cpu": (source + "execution: {cpus: 5}\n", "cpus"),
+        "memory": (source + "execution: {memoryMiB: 2049}\n", "memoryMiB"),
+        "notification": (source + "execution: {notification: absent-mail}\n", "notification"),
+        "lock": (source + "execution: {lockResource: absent-lock}\n", "lockResource"),
+    }
+    names = {f"invalid_{case}_{marker}": (definition, field) for case, (definition, field) in cases.items()}
     changes = []
-    for name, definition in zip(names, cases):
+    for name, (definition, _) in names.items():
         changes.extend([
             f"mkdir {name}",
             f"cp simple_gretl3/build.gradle {name}/build.gradle",
@@ -114,16 +126,74 @@ def invalid_definitions():
         ])
     original, updated = fixture_commit(branch, changes)
     try:
-        before = {item["name"] for item in get_json("api/json?tree=jobs[name]")["jobs"]}
-        for name in names:
-            expect_http(400, "nodeLabel", lambda: start(name))
-        after = {item["name"] for item in get_json("api/json?tree=jobs[name]")["jobs"]}
-        assert before == after, "An invalid definition left a native job behind"
-        catalog = get_json("gretl/catalog", user="demo-starter")["data"]["jobs"]
-        entries = {entry["path"]: entry for entry in catalog}
-        assert entries["simple_gretl3"]["canBuild"]
-        assert all("nodeLabel" in entries[name]["error"] for name in names)
-        print("REST rejected missing, empty and administratively forbidden node labels")
+        admin_script("""
+            import ch.so.agi.jenkins.gretl.GretlConfiguration
+            import jenkins.model.Jenkins
+            def config = GretlConfiguration.get()
+            assert !config.profiles.any { it.name == 'test-controller' }
+            def image = config.profiles.find { it.name == 'gretl3' }.image
+            def controllerLabel = Jenkins.get().selfLabel.name
+            config.setProfiles(config.profiles + new GretlConfiguration.Profile('test-controller', controllerLabel, image, ['main']))
+        """)
+        try:
+            before = {item["name"] for item in get_json("api/json?tree=jobs[name]")["jobs"]}
+            for name, (_, field) in names.items():
+                expect_http(400, field, lambda: start(name))
+            after = {item["name"] for item in get_json("api/json?tree=jobs[name]")["jobs"]}
+            assert before == after, "An invalid definition left a native job behind"
+            catalog = get_json("gretl/catalog", user="demo-starter")["data"]["jobs"]
+            entries = {entry["path"]: entry for entry in catalog}
+            assert entries["simple_gretl3"]["canBuild"]
+            assert all(field in entries[name]["error"] for name, (_, field) in names.items())
+        finally:
+            admin_script("""
+                def config = ch.so.agi.jenkins.gretl.GretlConfiguration.get()
+                config.setProfiles(config.profiles.findAll { it.name != 'test-controller' })
+            """)
+        print("REST and catalog rejected V1, job-level or controller labels, unknown resources and excessive CPU/RAM")
+    finally:
+        git_fixture("update-ref", branch, original, updated)
+
+
+def resource_branch_policy():
+    name = "adhoc/resources-" + uuid.uuid4().hex[:8]
+    with fixture_branch(name):
+        assert form("simple_gretl3", branch=name)["definition"]["profile"] == "gretl3"
+        cases = {"database_processing": "processingDatabase", "scheduled": "volumes"}
+        branch_query = urlencode({"branch": name})
+        catalog = get_json(f"gretl/catalog?{branch_query}", user="demo-starter")["data"]
+        entries = {entry["path"]: entry for entry in catalog["jobs"]}
+        for job, field in cases.items():
+            expect_http(400, field, lambda: form(job, branch=name))
+            assert field in entries[job]["error"] and not entries[job].get("canBuild")
+    print("A newly discovered branch accepts the profile and rejects independently restricted DB and volume requests")
+
+
+def start_rechecks_resource_limits():
+    branch = "refs/heads/main"
+    job = "resource_recheck_" + uuid.uuid4().hex[:8]
+    original, updated = fixture_commit(branch, [
+        f"cp -R simple_gretl3 {job}",
+        f"printf '\\nexecution: {{cpus: 2}}\\n' >> {job}/job.yaml",
+    ])
+    try:
+        token = form(job)["token"]
+        before = {entry["id"] for entry in get_json("queue/api/json")["items"]}
+        admin_script("""
+            import ch.so.agi.jenkins.gretl.GretlConfiguration
+            def config = GretlConfiguration.get()
+            assert config.limits.cpus == 4 && config.limits.memoryMiB == 2048
+            config.setLimits(new GretlConfiguration.ResourceLimits(1, 2048))
+        """)
+        try:
+            expect_http(400, "cpus", lambda: submit(token))
+            assert not ({entry["id"] for entry in get_json("queue/api/json")["items"]} - before)
+        finally:
+            admin_script("""
+                import ch.so.agi.jenkins.gretl.GretlConfiguration
+                GretlConfiguration.get().setLimits(new GretlConfiguration.ResourceLimits(4, 2048))
+            """)
+        print("Direct POST with a signed form rechecked the current resource limit before queueing")
     finally:
         git_fixture("update-ref", branch, original, updated)
 
@@ -144,6 +214,8 @@ def main():
                     b'"wkt","srid"\n"POINT(2600000 1200000)","2056"\n')
 
     invalid_definitions()
+    resource_branch_policy()
+    start_rechecks_resource_limits()
 
     command("docker", "compose", "stop", "gretl2")
     try:

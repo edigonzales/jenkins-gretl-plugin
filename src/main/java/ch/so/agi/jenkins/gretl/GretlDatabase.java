@@ -4,7 +4,6 @@ import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.IdCredentials;
 import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
-import hudson.AbortException;
 import hudson.Extension;
 import hudson.model.TaskListener;
 import hudson.model.listeners.RunListener;
@@ -36,30 +35,6 @@ public final class GretlDatabase {
         return url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema + ",public";
     }
 
-    public static void requireProcessingState(WorkflowRun run) throws IOException {
-        GretlBuild build = run.getAction(GretlBuild.class);
-        if (build == null || build.getDatabaseUrl() == null) {
-            return;
-        }
-        String schema = schemaName(build);
-        String error = "Der für die Fortsetzung benötigte Processing-Zustand fehlt.";
-        try (var connection = connect(run, build, error);
-                var statement = connection.prepareStatement(
-                        "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = ?)")) {
-            statement.setString(1, schema);
-            try (var rows = statement.executeQuery()) {
-                if (rows.next() && rows.getBoolean(1)) {
-                    return;
-                }
-            }
-        } catch (SQLException e) {
-            throw new AbortException(sqlError(error, e));
-        } catch (IOException e) {
-            throw new AbortException(error);
-        }
-        throw new AbortException(error);
-    }
-
     private static String schemaName(GretlBuild build) throws IOException {
         String formId = build.getFormId();
         if (formId == null) {
@@ -84,13 +59,13 @@ public final class GretlDatabase {
     private static Connection connect(WorkflowRun run, GretlBuild build, String error) throws IOException, SQLException {
         String credentialsId = build.getDatabaseCredentialsId();
         if (credentialsId == null) {
-            throw new IOException("Das Laufzeitprofil benötigt Jenkins Credentials für PostGIS.");
+            throw new IOException("Die Processing-DB benötigt Jenkins Credentials für PostGIS.");
         }
         String url = build.getDatabaseUrl();
         // Resolve the same credential as the agent's native usernamePassword binding.
         if (!(CredentialsProvider.findCredentialById(credentialsId, IdCredentials.class, run)
                 instanceof StandardUsernamePasswordCredentials credential)) {
-            throw new IOException("Die Datenbank-Zugangsdaten des Laufzeitprofils sind für diesen Lauf nicht verfügbar.");
+            throw new IOException("Die Zugangsdaten der Processing-DB sind für diesen Lauf nicht verfügbar.");
         }
         Properties properties = new Properties();
         properties.setProperty("user", credential.getUsername());

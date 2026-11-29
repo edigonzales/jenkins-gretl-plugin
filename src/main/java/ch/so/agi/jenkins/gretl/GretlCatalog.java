@@ -3,7 +3,6 @@ package ch.so.agi.jenkins.gretl;
 import com.fasterxml.jackson.databind.JsonNode;
 import hudson.model.Item;
 import hudson.model.TaskListener;
-import hudson.model.labels.LabelAtom;
 import hudson.tasks.LogRotator;
 import hudson.plugins.git.extensions.impl.CloneOption;
 import hudson.security.ACL;
@@ -128,12 +127,8 @@ final class GretlCatalog {
             return GretlCatalog.candidate(itemName(source.getRemote(), branch, path));
         }
 
-        GretlConfiguration.Profile profile(String path, JsonNode definition, GretlConfiguration config) {
-            var profile = JobDefinition.profile(path, branch, definition, config.getProfiles());
-            if (Jenkins.get().getAssignedLabels().contains(LabelAtom.get(profile.getNodeLabel()))) {
-                throw JobDefinition.error(path, "nodeLabel", "Der Jenkins-Controller darf keine GRETL-Jobs ausführen.");
-            }
-            return profile;
+        GretlExecution execution(String path, JsonNode definition, GretlConfiguration config) {
+            return GretlExecution.resolve(path, branch, definition, config);
         }
 
         List<Map<String, Object>> catalog(GretlConfiguration config) throws IOException, InterruptedException {
@@ -187,7 +182,7 @@ final class GretlCatalog {
             }
             try {
                 var definition = definition(path);
-                profile(path, definition, config);
+                execution(path, definition, config);
                 WorkflowJob nativeJob = provision(candidate.getName());
                 if (!nativeJob.hasPermission(Item.READ)) {
                     return null;

@@ -1,8 +1,7 @@
-version: 1
+version: 2
 name: Eingaben prüfen
 description: Verarbeitet die Formularwerte und stellt sie als komprimiertes JSON bereit.
 tags: [Formular]
-nodeLabel: demo-gretl3
 profile: gretl3
 timeoutMinutes: 10
 parameters:

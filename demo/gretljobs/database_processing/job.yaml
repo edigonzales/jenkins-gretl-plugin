@@ -1,9 +1,9 @@
-version: 1
+version: 2
 name: PostGIS-Geometrie verarbeiten
 description: Legt einen Punkt in PostGIS an und exportiert Geometrie und Koordinatensystem.
 tags: [Datenbank]
-nodeLabel: demo-gretl3
-profile: gretl3-db
+profile: gretl3
+processingDatabase: true
 timeoutMinutes: 10
 steps:
   - name: PostGIS-Daten vorbereiten

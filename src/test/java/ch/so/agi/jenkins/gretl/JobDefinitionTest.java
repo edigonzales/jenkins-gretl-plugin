@@ -11,13 +11,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 class JobDefinitionTest {
     private static final String VALID = """
-            version: 1
+            version: 2
             name: Test
             description: Kleine Testdefinition.
-            nodeLabel: demo-gretl3
             profile: demo
             steps:
               - name: Kopieren
@@ -32,10 +33,32 @@ class JobDefinitionTest {
     }
 
     @Test
-    void rejectsMissingEmptyAndDuplicateLabels() {
-        reject(VALID.replace("nodeLabel: demo-gretl3\n", ""), "nodeLabel");
-        reject(VALID.replace("nodeLabel: demo-gretl3", "nodeLabel: ''"), "nodeLabel");
+    void rejectsLegacyJobsAndLabelsInTheJobFile() {
+        reject(VALID.replace("version: 2", "version: 1"), "version");
+        reject(VALID + "nodeLabel: ''\n", "nodeLabel");
         reject(VALID + "nodeLabel: demo-gretl3\n", "nodeLabel");
+    }
+
+    @Test
+    void readsOnlyExplicitWellFormedResourceRequests() throws IOException {
+        var ordinary = read(VALID);
+        assertFalse(ordinary.path("processingDatabase").asBoolean());
+        assertFalse(ordinary.has("volumes"));
+        var job = read(VALID + """
+                processingDatabase: true
+                volumes: [reference, publication]
+                execution: {cpus: 2, memoryMiB: 1024, notification: local, lockResource: external}
+                """);
+        assertTrue(job.path("processingDatabase").asBoolean());
+        assertEquals("publication", job.at("/volumes/1").asText());
+        assertEquals(1024, job.at("/execution/memoryMiB").asInt());
+        reject(VALID + "processingDatabase: 'true'\n", "processingDatabase");
+        reject(VALID + "volumes: [reference, reference]\n", "volumes");
+        reject(VALID + "volumes: [../secret]\n", "volumes");
+        reject(VALID + "execution: {cpus: 0}\n", "cpus");
+        reject(VALID + "execution: {memoryMiB: 5}\n", "memoryMiB");
+        reject(VALID + "execution: {notification: unsafe@example.invalid}\n", "notification");
+        reject(VALID + "execution: {lockResource: '../secret'}\n", "lockResource");
     }
 
     @Test
@@ -79,16 +102,33 @@ class JobDefinitionTest {
     }
 
     @Test
-    void requiresAnAdministrativeProfileForTheExactLabel() throws IOException {
+    void onlyAnAdministrativeProfileCanSetTheExactLabel() {
         String image = "sogis/gretl:3@sha256:" + "0".repeat(64);
-        var profiles = List.of(new GretlConfiguration.Profile("demo", "demo-gretl3", image, List.of("main")));
-        assertEquals(image, JobDefinition.profile("sample", "main", read(VALID), profiles).getImage());
-        var forbidden = assertThrows(IllegalArgumentException.class,
-                () -> JobDefinition.profile("sample", "feature", read(VALID), profiles));
-        assertTrue(forbidden.getMessage().contains("profile"), forbidden.getMessage());
-        var changed = read(VALID.replace("demo-gretl3", "controller"));
-        var invalid = assertThrows(IllegalArgumentException.class, () -> JobDefinition.profile("sample", "main", changed, profiles));
-        assertTrue(invalid.getMessage().contains("nodeLabel"), invalid.getMessage());
+        var profile = new GretlConfiguration.Profile("demo", "demo-gretl3", image, List.of("main"));
+        assertEquals("demo-gretl3", profile.getNodeLabel());
+        assertEquals(image, profile.getImage());
+        assertTrue(GretlConfiguration.allowsBranch(profile.getBranches(), "main"));
+        assertFalse(GretlConfiguration.allowsBranch(profile.getBranches(), "feature"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GretlConfiguration.Profile("demo", null, image, List.of("main")));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GretlConfiguration.Profile("demo", "", image, List.of("main")));
+        assertThrows(IllegalArgumentException.class,
+                () -> new GretlConfiguration.Profile("demo", "demo-gretl3 || demo-gretl2", image, List.of("main")));
+    }
+
+    @Test
+    @WithJenkins
+    void appliesCentralCapsWithoutOtherResourceValues(JenkinsRule jenkins) throws IOException {
+        var config = jenkins.jenkins.getExtensionList(GretlConfiguration.class).get(0);
+        config.setProfiles(List.of(new GretlConfiguration.Profile("demo", "demo-gretl3",
+                "sogis/gretl:3@sha256:" + "0".repeat(64), List.of("main"))));
+        config.setLimits(new GretlConfiguration.ResourceLimits(4, 2048));
+
+        var execution = GretlExecution.resolve("sample", "main", read(VALID), config);
+
+        assertTrue(execution.environment().contains("GRETL_CPUS=4"));
+        assertTrue(execution.environment().contains("GRETL_MEMORY_MIB=2048"));
     }
 
     @Test

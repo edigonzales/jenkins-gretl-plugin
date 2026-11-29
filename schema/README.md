@@ -1,13 +1,12 @@
-# Jobvertrag V1
+# Jobvertrag V2
 
-Lege eine UTF-8-Datei `job.yaml` neben `build.gradle`. Das [Schema](job-v1.schema.json) wird in das HPI gepackt und bei jedem Start angewendet. Feldfehler werden mit dem Jobpfad angezeigt. Das Format verwendet einfache YAML-Felder und Listen. Explizite YAML-Tags an Werten und Aliasreferenzen werden abgelehnt. Die Reihenfolge in `steps` bestimmt die Ausführung.
+Lege eine UTF-8-Datei `job.yaml` neben `build.gradle`. Das [Schema](job-v2.schema.json) wird in das HPI gepackt und bei jedem Start angewendet. Feldfehler werden mit dem Jobpfad angezeigt. Das Format verwendet einfache YAML-Felder und Listen. Explizite YAML-Tags an Werten und Aliasreferenzen werden abgelehnt. Die Reihenfolge in `steps` bestimmt die Ausführung.
 
 ```yaml
-version: 1
+version: 2
 name: GRETL-3-Kompression
 description: Komprimiert eine kleine Textdatei.
 tags: [Datei]
-nodeLabel: demo-gretl3
 profile: gretl3
 timeoutMinutes: 15
 steps:
@@ -16,9 +15,28 @@ steps:
 artifacts: [build/result.txt.gz]
 ```
 
-`nodeLabel` ist ein explizites einzelnes Jenkins-Label. Das gewählte Profil muss das Label und den gewählten Branch administrativ zulassen. Der Profileintrag liefert das auf einen Digest aufgelöste GRETL-Image. Die Definition darf weder das Image noch Docker-Optionen angeben. Ohne `timeoutMinutes` gilt das im Schema hinterlegte Limit. Ein Schritt enthält einen statischen Gradle-Tasknamen. Gradle-Projektpfade wie `:import:prepare` sind erlaubt. Artefakte nennen konkrete relative Dateipfade im Jobverzeichnis. Jenkins archiviert sie nach den Tasks.
+`profile` wählt das administrativ konfigurierte Agent-Label und das per Digest fixierte GRETL-Image. Das Profil muss den Branch zulassen. Ohne passenden freien Agent wartet der Lauf auf das gewählte Label. Ohne `timeoutMinutes` gilt das im Schema hinterlegte Limit. Ein Schritt enthält einen statischen Gradle-Tasknamen. Gradle-Projektpfade wie `:import:prepare` sind erlaubt. Artefakte nennen konkrete relative Dateipfade im Jobverzeichnis. Jenkins archiviert sie nach den Tasks.
 
-Das [Migrationsdokument](../docs/MIGRATION.md) ordnet die bisherigen Einstellungen zu. Die [Compose-Beispiele](../demo/gretljobs) enthalten ausführbare Jobs.
+Das [Migrationsdokument](../docs/MIGRATION.md#jobvertrag-v1-auf-v2-umstellen) beschreibt den Wechsel zu V2. Die [Compose-Beispiele](../demo/gretljobs) enthalten ausführbare Jobs.
+
+## Ressourcen anfordern
+
+Die optionalen Felder für Ressourcen und Betriebswerte stehen auf derselben Ebene wie `profile`.
+
+```yaml
+processingDatabase: true
+volumes: [reference-data]
+execution:
+  cpus: 2
+  memoryMiB: 1024
+  notification: demo
+```
+
+- `processingDatabase: true` richtet für den Lauf ein eigenes Schema im zentralen Processing-Dienst ein. Ohne Angabe gilt `false`. Der Job greift über die Gradle-Properties `dbUriProcessing`, `dbUserProcessing` und `dbPwdProcessing` darauf zu.
+- `volumes` enthält eindeutige Aliase der administrativ freigegebenen Volumes. Der Container sieht sie unter `/gretl-volumes/<alias>`. Jenkins prüft die Branch-Freigabe jedes Alias vor dem Einreihen.
+- In `execution` überschreiben `cpus` und `memoryMiB` die Jenkins- und Profildefaults innerhalb der zentralen Obergrenzen. `notification` wählt einen freigegebenen Empfänger-Alias. `lockResource` kann eine freigegebene native Sperre für ein externes Schreibziel anfordern. Verbindliche administrative Sperren und Sperren von Schreibvolumes bleiben wirksam.
+
+Der [Betriebsvertrag](../docs/OPERATIONS.md#ressourcen-und-lebensdauer) zeigt die dazu passende Jenkins-Konfiguration.
 
 ## Eingaben und Bindung
 
@@ -42,7 +60,7 @@ Ein Upload entsteht beim Absenden und wird während des Wartens des Laufs auf de
 
 Ein Schritt kann anstelle von `task` eine `review` enthalten. `message`, `submitters` und `timeoutSeconds` bestimmen Auftrag, Jenkins-Benutzer oder Gruppen und Frist jeder Runde. `artifacts` veröffentlicht konkrete Prüfdateien, `checkpoint` sichert die für die nächste Phase benötigten regulären Dateien unter `build/`. Pfade zum Sichern und Rückspielen dürfen keine symbolischen Links enthalten. Deklariere alle später verwendeten Arbeitsdateien. Jenkins stellt die ursprünglichen Uploads unter `build/in/` separat wieder bereit. Mit `comment: true` kann die freigebende Person einen Kommentar erfassen. `repeat` aktiviert «Erneut prüfen» mit den darin definierten Gradle-Tasks. Die neue Prüfrunde verlangt einen eigenen Entscheid.
 
-Optionale Processing-Profile kommen aus der administrativen Jenkins-Konfiguration. Der Job greift über die Gradle-Properties `dbUriProcessing`, `dbUserProcessing` und `dbPwdProcessing` auf sein laufbezogenes Verarbeitungsschema zu. Die fachliche Prüfung liest den benötigten Zwischenstand in diesem Schema vor der Publikation. Ein Beispiel steht in [review_processing_db](../demo/gretljobs/review_processing_db/job.yaml).
+Der Task, der den Processing-Zwischenstand nach einer Freigabe verwendet, prüft das Schema und die fachlich benötigten Daten vor der Publikation. Meldet dieser Task einen Verlust, endet der Lauf vor Publikation und Erfolgs-Folgestart. Ein Beispiel steht in [review_processing_db](../demo/gretljobs/review_processing_db/job.yaml).
 
 ## Automatische Starts
 

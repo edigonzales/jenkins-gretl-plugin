@@ -1,8 +1,7 @@
-version: 1
+version: 2
 name: Folgelauf verarbeitet Meldung
 description: Verarbeitet die ausdrücklich übernommenen Werte und publiziert ein eigenes Ergebnis.
 tags: [Automation]
-nodeLabel: demo-gretl2
 profile: gretl2
 timeoutMinutes: 10
 parameters:

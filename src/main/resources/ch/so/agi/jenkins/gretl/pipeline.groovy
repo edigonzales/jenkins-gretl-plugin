@@ -12,10 +12,10 @@ currentBuild.displayName = "#${currentBuild.number} · ${gretl.jobName}"
 def outcome = 'FAILURE'
 try {
     timeout(time: gretl.timeoutMinutes, unit: 'MINUTES') {
-        if (gretl.lockResource == null) {
+        if (gretl.lockResources.isEmpty()) {
             executeGretl(gretl)
         } else {
-            lock(candidates: [gretl.lockResource]) {
+            lock(resource: gretl.lockResources[0], extra: gretl.lockResources.drop(1).collect { [resource: it] }) {
                 executeGretl(gretl)
             }
         }
@@ -43,7 +43,6 @@ try {
 def executeGretl(gretl) {
     def databaseUrl = GretlDatabase.prepare(currentBuild.rawBuild)
     def restore = null
-    boolean reviewed = false
     def tasks = []
     int index = 0
     for (def step : gretl.definition.steps) {
@@ -56,22 +55,21 @@ def executeGretl(gretl) {
         int round = 1
         def checkpoint = checkpointAt(review, index, round)
         if (tasks || checkpoint || review.artifacts) {
-            process(gretl, databaseUrl, tasks, restore, reviewed,
+            process(gretl, databaseUrl, tasks, restore,
                 [checkpoint: checkpoint, artifacts: review.artifacts])
         }
         tasks.clear()
-        reviewed = true
         while (reviewDecision(step.name, review, index, round) == 'repeat') {
             round++
             def nextCheckpoint = checkpointAt(review, index, round)
-            process(gretl, databaseUrl, review.repeat, checkpoint, reviewed,
+            process(gretl, databaseUrl, review.repeat, checkpoint,
                 [checkpoint: nextCheckpoint, artifacts: review.artifacts])
             checkpoint = nextCheckpoint
         }
         restore = checkpoint
     }
     if (tasks || gretl.definition.artifacts) {
-        process(gretl, databaseUrl, tasks, restore, reviewed, [artifacts: gretl.definition.artifacts])
+        process(gretl, databaseUrl, tasks, restore, [artifacts: gretl.definition.artifacts])
     }
 }
 
@@ -79,7 +77,7 @@ def checkpointAt(review, index, round) {
     return review.checkpoint ? [name: "gretl-${index}-${round}".toString(), files: review.checkpoint] : null
 }
 
-def process(gretl, databaseUrl, tasks, restore, reviewed, save) {
+def process(gretl, databaseUrl, tasks, restore, save) {
     node(gretl.nodeLabel) {
         try {
             deleteDir()
@@ -106,11 +104,6 @@ def process(gretl, databaseUrl, tasks, restore, reviewed, save) {
                 if (databaseUrl == null) {
                     withEnv(environment) { runTasks(tasks) }
                 } else {
-                    if (reviewed) {
-                        stage('Verarbeitungsdaten prüfen') {
-                            GretlDatabase.requireProcessingState(currentBuild.rawBuild)
-                        }
-                    }
                     withEnv(environment + ["ORG_GRADLE_PROJECT_dbUriProcessing=${databaseUrl}"]) {
                         withCredentials([usernamePassword(credentialsId: gretl.databaseCredentialsId,
                             usernameVariable: 'ORG_GRADLE_PROJECT_dbUserProcessing',

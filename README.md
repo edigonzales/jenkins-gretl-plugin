@@ -1,6 +1,6 @@
 # Jenkins GRETL Plugin
 
-Das Plugin bringt GRETL-Jobdefinitionen, Startformulare, Freigaben und Ergebnisse in Jenkins zusammen. Ein Jobverzeichnis enthält `job.yaml`, `build.gradle` und die benötigten Fachdateien. Die gemeinsame Pipeline wird im Jenkins-Plugin ausgeliefert.
+Das Plugin bringt GRETL-Jobdefinitionen, Startformulare, Freigaben und Ergebnisse in Jenkins zusammen. Ein Jobverzeichnis enthält `job.yaml`, `build.gradle` und die benötigten Fachdateien. Die gemeinsame Pipeline wird im Jenkins-Plugin ausgeliefert. Der [Jobvertrag V2](schema/README.md) beschreibt explizite Processing- und Volume-Anforderungen. Die [Migrationsanleitung](docs/MIGRATION.md#jobvertrag-v1-auf-v2-umstellen) zeigt die gemeinsame Umstellung von Jobdateien und Jenkins-Konfiguration.
 
 ## Lokaler Einstieg
 

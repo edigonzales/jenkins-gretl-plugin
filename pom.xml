@@ -155,7 +155,7 @@
       <resource>
         <directory>schema</directory>
         <includes>
-          <include>job-v1.schema.json</include>
+          <include>job-v2.schema.json</include>
         </includes>
         <targetPath>ch/so/agi/jenkins/gretl</targetPath>
       </resource>

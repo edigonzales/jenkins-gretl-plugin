@@ -115,7 +115,7 @@ public final class Gretl implements RootAction {
             }
             candidate.checkPermission(Item.BUILD);
             var definition = snapshot.definition(job);
-            snapshot.profile(job, definition, config);
+            snapshot.execution(job, definition, config);
             String token = new Form(
                     snapshot.source().getRemote(), snapshot.branch(), job, snapshot.revision(),
                     Jenkins.getAuthentication2().getName(), Instant.now().plusSeconds(1800).getEpochSecond(),
@@ -194,7 +194,7 @@ public final class Gretl implements RootAction {
             } catch (IOException e) {
                 return revisionUnavailable();
             }
-            var profile = snapshot.profile(form.job(), definition, config);
+            var execution = snapshot.execution(form.job(), definition, config);
             GretlAutomation.checkAcyclic(snapshot, form.job(), definition);
             var inputs = JobInputs.bind(form.job(), definition, submission);
             boolean retained = false;
@@ -205,7 +205,7 @@ public final class Gretl implements RootAction {
                 }
                 nativeJob.checkPermission(Item.BUILD);
                 var build = new GretlBuild(
-                        snapshot.source(), form.branch(), form.revision(), form.job(), definition, profile,
+                        snapshot.source(), form.branch(), form.revision(), form.job(), definition, execution,
                         GretlFlow.pluginVersion(), form.id(), inputs);
                 synchronized (nativeJob) {
                     var queue = Jenkins.get().getQueue();

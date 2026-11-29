@@ -88,6 +88,7 @@ unclassified:
     allowEphemeralResources: false
     declaredResources:
       - name: demo-shared-target
+      - name: demo-external-target
   location:
     url: "http://localhost:${GRETL_DEMO_PORT}/jenkins/"
     adminAddress: jenkins@example.invalid
@@ -99,8 +100,14 @@ unclassified:
     branches: ['*']
     automationUser: demo-automation
     scheduleBranches: [main]
-    scheduleProfiles: [gretl3-shared]
+    scheduleProfiles: [gretl3]
     retainedBuilds: 50
+    defaults:
+      cpus: 1
+      memoryMiB: 768
+    limits:
+      cpus: 4
+      memoryMiB: 2048
     profiles:
       - name: gretl2
         branches: [main]
@@ -110,21 +117,30 @@ unclassified:
         branches: ['*']
         nodeLabel: demo-gretl3
         image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
-      - name: gretl3-db
-        branches: [main]
-        nodeLabel: demo-gretl3
-        image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
-        databaseUrl: jdbc:postgresql://postgis:5432/processing
-        databaseCredentialsId: demo-processing
-      - name: gretl3-shared
+        defaults:
+          memoryMiB: 896
+    processingDatabase:
+      branches: [main]
+      databaseUrl: jdbc:postgresql://postgis:5432/processing
+      databaseCredentialsId: demo-processing
+    volumes:
+      - alias: shared
+        name: ${GRETL_DEMO_SHARED_VOLUME}
         branches: [main, feature/branch-only]
-        nodeLabel: demo-gretl3
-        image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
-        cpus: 1
-        memoryMiB: 768
+        readOnly: false
         lockResource: demo-shared-target
-        notificationTo: demo@example.invalid
-        volumes:
-          - name: ${GRETL_DEMO_SHARED_VOLUME}
-            target: shared
-            readOnly: false
+      - alias: shared-alternate
+        name: ${GRETL_DEMO_SHARED_VOLUME}
+        branches: [main, feature/branch-only]
+        readOnly: false
+        lockResource: demo-shared-target
+      - alias: reference
+        name: ${GRETL_DEMO_SHARED_VOLUME}
+        branches: ['*']
+    notifications:
+      - alias: demo
+        to: demo@example.invalid
+        branches: [main, feature/branch-only]
+    locks:
+      - name: demo-external-target
+        branches: [main, feature/branch-only]

@@ -1,9 +1,12 @@
-version: 1
+version: 2
 name: Zeitgesteuerte Verarbeitung
 description: Verarbeitet die konfigurierte Meldung im administrativ zugeordneten Laufzeitprofil.
 tags: [Automation]
-nodeLabel: demo-gretl3
-profile: gretl3-shared
+profile: gretl3
+volumes: [shared]
+execution:
+  memoryMiB: 768
+  notification: demo
 timeoutMinutes: 10
 parameters:
   - id: message

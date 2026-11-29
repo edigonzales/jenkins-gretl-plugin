@@ -65,6 +65,9 @@ test("Jobkatalog, Start und Ausführungen unter einem Kontextpfad", async ({page
   await expect(job).toBeVisible();
   await expect(job.getByRole("link", {name: "Job starten"})).toHaveCSS("background-color", "rgb(43, 92, 138)");
   await expect(page.getByRole("article").filter({hasText: "simple_gretl2"})).toContainText("nicht zugelassen");
+  const deniedDb = page.getByRole("article").filter({hasText: "database_processing"});
+  await expect(deniedDb).toContainText("processingDatabase");
+  await expect(deniedDb.getByRole("link", {name: "Job starten"})).toHaveCount(0);
   await page.evaluate(async () => {
     await document.fonts.load('16px "GRETL Source Sans 3"');
     await document.fonts.load('13px "GRETL JetBrains Mono"');

@@ -5,8 +5,8 @@ import json
 from urllib.parse import urlencode
 from uuid import uuid4
 
-from automation import admin_script, native_item
-from job_contract import ROOT, expect_http, fixture_branch, fixture_commit, form, git_fixture, submit, verify_artifact
+from automation import native_item
+from job_contract import ROOT, admin_script, expect_http, fixture_branch, fixture_commit, form, git_fixture, submit, verify_artifact
 from run_details import details, run_number
 from smoke import command, get_json, post, until
 

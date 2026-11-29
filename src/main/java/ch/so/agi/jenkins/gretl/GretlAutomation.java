@@ -135,7 +135,7 @@ public final class GretlAutomation {
     }
 
     static long enqueue(
-            GretlCatalog.Snapshot snapshot, String job, JsonNode definition, GretlConfiguration.Profile profile,
+            GretlCatalog.Snapshot snapshot, String job, JsonNode definition, GretlExecution execution,
             Map<String, String> values, String startId, Cause cause) throws IOException, InterruptedException {
         var candidate = snapshot.candidate(job);
         requireBuild(candidate);
@@ -144,7 +144,7 @@ public final class GretlAutomation {
         WorkflowJob item = GretlCatalog.provision(candidate.getName());
         requireBuild(item);
         var build = new GretlBuild(snapshot.source(), snapshot.branch(), snapshot.revision(), job, definition,
-                profile, GretlFlow.pluginVersion(), startId, inputs);
+                execution, GretlFlow.pluginVersion(), startId, inputs);
         synchronized (item) {
             long existing = GretlBuild.findQueueId(item, startId, 0);
             if (existing > 0) {
@@ -222,10 +222,10 @@ public final class GretlAutomation {
                     throw new IOException("Der Zieljob fehlt in der Revision des Vorgängers.");
                 }
                 var definition = snapshot.definition(path);
-                var profile = snapshot.profile(path, definition, config);
+                var execution = snapshot.execution(path, definition, config);
                 var values = mappings(build, target.get("parameters"));
                 actions.save(run, path, new Followup("PENDING", "Der Folgestart wird eingereiht.", targetItem, key, -1));
-                queued = enqueue(snapshot, path, definition, profile, values, key, new Cause.UpstreamCause(run));
+                queued = enqueue(snapshot, path, definition, execution, values, key, new Cause.UpstreamCause(run));
             }
         } catch (IllegalArgumentException | AccessDeniedException | GitException | IOException e) {
             if (queued <= 0) {

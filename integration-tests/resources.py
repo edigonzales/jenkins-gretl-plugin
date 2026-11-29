@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check P8 resource profiles, native lock and cleanup on the local Compose HPI."""
+"""Check resolved limits, mounts and native locks on the local Compose HPI."""
 
 import gzip
 import json
@@ -16,6 +16,7 @@ COMPOSE = ("docker", "compose", "--profile", "replacement")
 AGENTS = ("gretl3", "gretl3-alt")
 STARTER = "demo-starter"
 LOCK = "demo-shared-target"
+EXTERNAL_LOCK = "demo-external-target"
 MOUNT = "/gretl-volumes/shared"
 READY = b"GRETL-Ressourcenlauf wartet auf Abbruch"
 
@@ -36,19 +37,34 @@ def with_both_agents():
 
 
 @contextmanager
-def temporary_job(branch, job, held_message):
+def temporary_job(branch, job, held_message, *, release_after_inspection=False):
     ref = "refs/heads/" + branch
+    if release_after_inspection:
+        settings = [
+            rf"sed -i 's/^volumes: \[shared\]$/volumes: [shared-alternate, reference]/; /^  memoryMiB:/d' {job}/job.yaml",
+            f"sed -i 's@/gretl-volumes/shared@/gretl-volumes/shared-alternate@' {job}/build.gradle",
+        ]
+        wait = [
+            "            def permit = file('build/test-permit')",
+            "            long deadline = System.nanoTime() + 120_000_000_000L",
+            "            while (!permit.isFile() && System.nanoTime() < deadline) Thread.sleep(100L)",
+            "            assert permit.isFile()",
+        ]
+    else:
+        settings = [f"sed -i '/^execution:$/a\\  cpus: 2\\n  lockResource: {EXTERNAL_LOCK}' {job}/job.yaml"]
+        wait = ["            Thread.sleep(180_000L)"]
     original, updated = fixture_commit(ref, [
         f"mkdir {job}",
         f"sed '/^schedule:/,$d' scheduled/job.yaml > {job}/job.yaml",
         f"cp scheduled/build.gradle {job}/build.gradle",
+        *settings,
         f"cat >> {job}/build.gradle <<'GRETL_GRADLE'",
         "",
         "tasks.named('prepareOutput') {",
         "    doLast {",
         f"        if (project.property('automationMessage') == {json.dumps(held_message)}) {{",
         f"            println {json.dumps(READY.decode())}",
-        "            Thread.sleep(180_000L)",
+        *wait,
         "        }",
         "    }",
         "}",
@@ -63,7 +79,7 @@ def temporary_job(branch, job, held_message):
 @contextmanager
 def native_run(branch, job, revision, message):
     context = form(job, branch=branch)
-    assert context["revision"] == revision and context["definition"]["profile"] == "gretl3-shared", context
+    assert context["revision"] == revision and context["definition"]["profile"] == "gretl3", context
     assert not context["definition"].get("schedule")
     queued = start(context["token"], {"message": message})
     queue_id = queued["queueId"]
@@ -111,6 +127,8 @@ def verify_native_lock(first, second, idle_agent):
         }}
         def lock = manager.fromName({json.dumps(LOCK)})
         assert lock && !lock.ephemeral && lock.buildExternalizableId == {first_id}
+        def externalLock = manager.fromName({json.dumps(EXTERNAL_LOCK)})
+        assert externalLock && !externalLock.ephemeral && externalLock.buildExternalizableId == {first_id}
         def computer = jenkins.getComputer({json.dumps(idle_agent)})
         assert !computer.offline && computer.assignedLabels.any {{ it.name == 'demo-gretl3' }}
         assert computer.executors && computer.executors.every {{ it.idle }}
@@ -142,7 +160,7 @@ def exercise_resources():
     held_message, final_message = "Halt-" + suffix, "Ergebnis-" + suffix
     shared = json.loads(command(*COMPOSE, "config", "--format", "json"))["volumes"]["shared"]["name"]
     with with_both_agents(), temporary_job("main", job, held_message) as main_revision, \
-            temporary_job("feature/branch-only", job, held_message) as feature_revision:
+            temporary_job("feature/branch-only", job, final_message, release_after_inspection=True) as feature_revision:
         workspace_volumes = {
             command(*COMPOSE, "exec", "-T", agent, "printenv", "GRETL_WORKSPACE_VOLUME"): agent
             for agent in AGENTS
@@ -153,8 +171,10 @@ def exercise_resources():
                   "The installed GRETL task did not reach its hold marker")
             container = until(lambda: original_container(job, shared), "The active GRETL container was not found")
             assert container["Config"]["Image"] == details(first_item, first_number)["image"]
-            assert container["HostConfig"]["NanoCpus"] == 1_000_000_000
+            assert container["HostConfig"]["NanoCpus"] == 2_000_000_000
             assert container["HostConfig"]["Memory"] == 768 * 1024 * 1024
+            assert not any(value.startswith(("ORG_GRADLE_PROJECT_dbUriProcessing=", "ORG_GRADLE_PROJECT_dbPwdProcessing="))
+                           for value in container["Config"]["Env"])
             mounts = {mount["Destination"]: mount for mount in container["Mounts"]}
             assert mounts[MOUNT]["Type"] == "volume" and mounts[MOUNT]["Name"] == shared and mounts[MOUNT]["RW"]
             active_agent = workspace_volumes[mounts["/workspace"]["Name"]]
@@ -181,6 +201,19 @@ def exercise_resources():
                       "The stopped GRETL container remained", timeout=30)
                 command(*agent, "test", "!", "-e", workspace)
 
+                until(lambda: READY in request(second_path + "/consoleText"),
+                      "The second alias did not reach the container inspection marker")
+                second_container = until(lambda: original_container(job, shared), "The second container was not found")
+                assert second_container["Id"] != container["Id"]
+                assert second_container["HostConfig"]["NanoCpus"] == 1_000_000_000
+                assert second_container["HostConfig"]["Memory"] == 896 * 1024 * 1024
+                second_mounts = {mount["Destination"]: mount for mount in second_container["Mounts"]}
+                assert second_mounts["/gretl-volumes/shared-alternate"]["Name"] == shared
+                assert second_mounts["/gretl-volumes/shared-alternate"]["RW"]
+                assert second_mounts["/gretl-volumes/reference"]["Name"] == shared
+                assert not second_mounts["/gretl-volumes/reference"]["RW"]
+                command("docker", "exec", second_container["Id"], "touch", "build/test-permit")
+
                 result = until(lambda: native_result(second_path), "The second branch did not finish after lock release")
                 assert result == "SUCCESS", request(second_path + "/consoleText").decode()
                 run = details(second_item, second_number)
@@ -189,7 +222,7 @@ def exercise_resources():
                 assert artifact["url"].endswith(f"/{job}/build/result.txt.gz")
                 assert gzip.decompress(request(artifact["url"])) == f"message={final_message}\n".encode()
                 assert command(*agent, "cat", "/demo-shared/last.txt") == f"{source}\n{final_message}"
-    print("Resources: Docker limits and named volume, native cross-branch lock, cancellation and Jenkins job policies verified")
+    print("Default, profile and job limits, volume modes, cross-alias lock and additional lock verified with actual containers")
 
 
 if __name__ == "__main__":

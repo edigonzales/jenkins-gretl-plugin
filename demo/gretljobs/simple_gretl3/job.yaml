@@ -1,8 +1,7 @@
-version: 1
+version: 2
 name: Textdatei mit GRETL 3 komprimieren
 description: Komprimiert eine kleine Textdatei mit dem originalen GRETL 3.
 tags: [Datei]
-nodeLabel: demo-gretl3
 profile: gretl3
 timeoutMinutes: 15
 steps:

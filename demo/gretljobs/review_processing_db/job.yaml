@@ -1,9 +1,9 @@
-version: 1
+version: 2
 name: PostGIS-Verarbeitung nach Freigabe
 description: Bereitet eine Geometrie in PostGIS vor und exportiert sie nach der Freigabe desselben Laufs.
 tags: [Datenbank, Freigabe]
-nodeLabel: demo-gretl3
-profile: gretl3-db
+profile: gretl3
+processingDatabase: true
 timeoutMinutes: 12
 steps:
   - name: PostGIS-Daten vorbereiten
