@@ -1,5 +1,4 @@
 const {test, expect} = require("@playwright/test");
-const {gunzipSync} = require("node:zlib");
 const {execFileSync} = require("node:child_process");
 const {randomUUID} = require("node:crypto");
 const path = require("node:path");
@@ -26,15 +25,6 @@ async function queuedRunUrl(page) {
     return response.ok() ? (await response.json()).executable?.url : "";
   }, {timeout: 20_000}).toBeTruthy();
   return (await (await page.request.get(queueURL.href)).json()).executable.url;
-}
-
-async function successfulRun(page) {
-  const runURL = await queuedRunUrl(page);
-  await expect.poll(async () => {
-    const response = await page.request.get(runURL + "api/json");
-    return (await response.json()).result;
-  }, {timeout: 75_000}).toBe("SUCCESS");
-  return runURL;
 }
 
 test("Jobkatalog, Start und Ausführungen unter einem Kontextpfad", async ({page}, testInfo) => {
@@ -236,16 +226,4 @@ test("Dynamische Eingaben und Dateifehler im Startformular", async ({page}, test
   await page.getByRole("button", {name: "Job starten"}).click();
   await expect(file).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByText("Die Datei ist leer oder überschreitet das Grössenlimit.")).toBeVisible();
-  const name = 'Geodaten "üben" %22.txt';
-  const remarks = "Erste Zeile\nZweite Zeile";
-  await page.getByLabel("Bemerkungen (optional)", {exact: true}).fill(remarks);
-  await file.setInputFiles({name, mimeType: "text/plain", buffer: Buffer.from("Übung\n")});
-  await page.getByRole("button", {name: "Job starten"}).click();
-  await expect(page).toHaveURL(/view=executions&queued=[0-9]+/);
-  const url = await successfulRun(page);
-  const artifact = await page.request.get(url + "artifact/file_upload/build/result.txt.gz");
-  expect(artifact.ok()).toBe(true);
-  expect(JSON.parse(gunzipSync(await artifact.body()).toString())).toEqual({
-    name, remarks, content: "Übung\n", path: "build/in/attachment.txt",
-  });
 });

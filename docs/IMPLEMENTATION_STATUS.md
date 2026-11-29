@@ -220,3 +220,15 @@ Basis ist `0691e60`. Der unabhängige Review mit `review-change` verglich die vi
 Basis ist `8ea4f6f`. Der Workflow `Verify plugin` verwendet bei Branch-Pushes und Pull Requests `paths-ignore` für `**/*.md`. Er startet, sobald der von GitHub ausgewertete Diff mindestens eine andere Datei enthält. GitHub wertet Pfadfilter bei Tag-Pushes nicht aus. [GitHub-Actions-Pfadfilter](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)
 
 Der unabhängige Review fand keine offenen Befunde. Ein lokaler YAML- und Glob-Abgleich prüfte zwölf Fälle für beide Ereignisse, darunter Markdown in der Wurzel und in Unterverzeichnissen, gemischte Änderungen und Änderungen am Workflow. Der Job entsprach weiterhin der Ausgangsversion. `git diff --check` bestand. Die GitHub-API meldete `main` und den Arbeitsbranch als ungeschützt. Ein Nachweis durch ein GitHub-Ereignis mit dem neuen Filter steht aus.
+
+## Kurze PR-Prüfung und vollständige GitHub-Abnahme
+
+Basis ist `7f7dff4`. `Verify plugin` baut pro PR-Stand einmal das HPI mit Maven. Danach startet ein Python-Smoke-Test den GRETL-3-Demojob regulär aus `job.yaml`. Der Workflow bricht veraltete Läufe desselben PR ab. Der Markdown-Filter gilt weiterhin bei Pull Requests. Die vollständige Abnahme läuft täglich um 03:17 Uhr Schweizer Zeit oder manuell und exportiert das geprüfte HPI. Das Zeitlimit beträgt 20 Minuten für PRs und 65 Minuten für die vollständige Abnahme.
+
+Die Selbstprüfung mit `review-change` und `simplify-change` verfolgte die Workflow-Auslöser und die Testpfade. Die volle Python-Abnahme verwendet denselben Smoke-Fall. Der erfolgreiche Upload bis zum Artefakt und die Bereinigung verbleiben in `parameters.py`. Chromium prüft weiter die Formularfelder und die sichtbare Grössenfehlermeldung. Damit entfällt ein GRETL-Start im Browser.
+
+- `actionlint` 1.7.12, die Compose-Konfiguration, die JavaScript-Syntax und `git diff --check` bestanden. Ein lokaler Abgleich der YAML-Bedingungen ergab für jedes der drei Ereignisse genau einen Build, für PRs einen Python-Schritt und für beide Vollauslöser acht Python-Schritte, Chromium und den HPI-Export.
+- Der Docker-Maven-Build ohne Layer-Cache bestand mit 16 erfolgreichen Tests und einer übersprungenen Annahme im generierten Properties-Test. Die isolierte PR-Demo führte genau einen regulären GRETL-3-Lauf am freigegebenen Git-Commit aus. Das Lesekonto lud das erwartete Gzip-Ergebnis und konnte weder das Startformular öffnen noch den Job über den nativen Jenkins-Endpunkt starten. Alle acht Python-Skripte bestanden in einer separaten vollständigen Compose-Demo.
+- Alle 17 Chromium-Tests bestanden im Wiederholungslauf mit `localhost`, der in der Demo konfigurierten Adresse. Der erste Browserlauf verwendete `127.0.0.1` und scheiterte beim Logabruf über einen von Jenkins erzeugten `localhost`-Link. Das aus dem geprüften Controller exportierte HPI bestand die Archivprüfung und hatte SHA-256 `94c5b1ed8da3359efa5e9f50f6780567d3488152b9b5f5f71c83fcea8d58fe17`.
+
+Die Nachweise für die drei Auslöser auf einem GitHub-Runner stehen aus.

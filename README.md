@@ -21,6 +21,19 @@ Der Controller hat keine Build-Executors. Die Agents verbinden sich automatisch,
 
 ## Plugin bauen und prüfen
 
+### Kurze PR-Prüfung
+
+GitHub baut das HPI einmal mit Maven und startet für jeden PR-Stand einen GRETL-3-Job aus `job.yaml`. Die Prüfung vergleicht den Inhalt des archivierten Gzip-Ergebnisses und belegt, dass das Lesekonto das Ergebnis abrufen kann und beim Start abgewiesen wird. PRs mit ausschliesslich Markdown-Änderungen überspringen die Prüfung.
+
+```sh
+docker compose up --build -d controller git-fixture gretl3
+python3 integration-tests/job_contract.py --smoke
+```
+
+### Vollständige Abnahme
+
+Der Workflow **Verify plugin** prüft den Standardbranch täglich um 03:17 Uhr Schweizer Zeit. Über **Actions → Verify plugin → Run workflow** lässt sich die vollständige Abnahme manuell starten. Sie enthält alle Python- und Chromium-Prüfungen und lädt das geprüfte HPI als Workflow-Artefakt hoch.
+
 ```sh
 # JDK 21 und unzip für den lokalen HPI-Build
 ./mvnw -B -ntp clean verify

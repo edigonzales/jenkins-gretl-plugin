@@ -1,41 +1,67 @@
 name: Verify plugin
 on:
-  push:
-    paths-ignore:
-      - '**/*.md'
   pull_request:
     paths-ignore:
       - '**/*.md'
+  schedule:
+    - cron: '17 3 * * *'
+      timezone: Europe/Zurich
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 65 }}
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --profile replacement config --quiet
-      - run: docker compose up --build -d
-      - run: python3 integration-tests/smoke.py
-      - run: python3 integration-tests/job_contract.py
-      - run: python3 integration-tests/branch_catalog.py
-      - run: python3 integration-tests/parameters.py
-      - run: python3 integration-tests/run_details.py
-      - run: python3 integration-tests/automation.py
-      - run: python3 integration-tests/resources.py
-      - run: python3 integration-tests/notifications.py
+      - name: Build the HPI and start the PR demo
+        if: github.event_name == 'pull_request'
+        run: docker compose up --build -d controller git-fixture gretl3
+      - name: Verify a GRETL run, artifact and permissions
+        if: github.event_name == 'pull_request'
+        run: python3 integration-tests/job_contract.py --smoke
+      - name: Build the HPI and start the full demo
+        if: github.event_name != 'pull_request'
+        run: docker compose up --build -d
+      - if: github.event_name != 'pull_request'
+        run: python3 integration-tests/smoke.py
+      - if: github.event_name != 'pull_request'
+        run: python3 integration-tests/job_contract.py
+      - if: github.event_name != 'pull_request'
+        run: python3 integration-tests/branch_catalog.py
+      - if: github.event_name != 'pull_request'
+        run: python3 integration-tests/parameters.py
+      - if: github.event_name != 'pull_request'
+        run: python3 integration-tests/run_details.py
+      - if: github.event_name != 'pull_request'
+        run: python3 integration-tests/automation.py
+      - if: github.event_name != 'pull_request'
+        run: python3 integration-tests/resources.py
+      - if: github.event_name != 'pull_request'
+        run: python3 integration-tests/notifications.py
       - uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request'
         with:
           node-version: '22'
-      - run: npm --prefix integration-tests ci
-      - run: npm --prefix integration-tests exec -- playwright install --with-deps chromium
-      - run: npm --prefix integration-tests run test:ui
+      - if: github.event_name != 'pull_request'
+        run: npm --prefix integration-tests ci
+      - if: github.event_name != 'pull_request'
+        run: npm --prefix integration-tests exec -- playwright install --with-deps chromium
+      - if: github.event_name != 'pull_request'
+        run: npm --prefix integration-tests run test:ui
       - name: Export tested HPI
+        if: github.event_name != 'pull_request'
         run: |
           mkdir -p target
           docker compose cp controller:/var/jenkins_home/plugins/jenkins-gretl.jpi target/jenkins-gretl.hpi
           sha256sum target/jenkins-gretl.hpi
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: jenkins-gretl-hpi
           path: target/jenkins-gretl.hpi
