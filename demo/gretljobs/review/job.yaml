@@ -1,0 +1,20 @@
+version: 2
+name: Datei prüfen und freigeben
+description: Erstellt einen Prüfstand und publiziert ihn nach der Freigabe.
+tags: [Datei, Freigabe]
+profile: gretl3
+timeoutMinutes: 15
+steps:
+  - name: Prüfstand vorbereiten
+    task: prepareReview
+  - name: Datei freigeben
+    review:
+      message: Prüfe die Datei und gib den Prüfstand zur Publikation frei.
+      submitters: [demo-review]
+      timeoutSeconds: 480
+      comment: true
+      artifacts: [build/review.txt.gz]
+      checkpoint: [build/state.txt]
+  - name: Prüfstand publizieren
+    task: finishReview
+artifacts: [build/result.txt.gz]

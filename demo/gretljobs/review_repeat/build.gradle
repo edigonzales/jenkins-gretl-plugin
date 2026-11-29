@@ -1,0 +1,36 @@
+import ch.so.agi.gretl.tasks.Gzip
+
+apply plugin: 'ch.so.agi.gretl'
+
+def state = file('build/state.txt')
+
+tasks.register('createState') {
+    doLast {
+        state.parentFile.mkdirs()
+        state.setText('Prüfrunde 1\n', 'UTF-8')
+    }
+}
+
+tasks.register('addRound') {
+    doLast {
+        def nextRound = state.readLines('UTF-8').size() + 1
+        state.append('Prüfrunde ' + nextRound + '\n', 'UTF-8')
+    }
+}
+
+tasks.register('prepareReview', Gzip) {
+    dependsOn 'createState'
+    dataFile = state
+    gzipFile = file('build/review.txt.gz')
+}
+
+tasks.register('repeatReview', Gzip) {
+    dependsOn 'addRound'
+    dataFile = state
+    gzipFile = file('build/review.txt.gz')
+}
+
+tasks.register('finishReview', Gzip) {
+    dataFile = state
+    gzipFile = file('build/result.txt.gz')
+}

@@ -1,0 +1,36 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout">
+  <j:set var="view" value="${request.getAttribute('gretlView')}" />
+  <l:layout title="${it.displayName}" norefresh="true" noSidePanel="true">
+    <l:main-panel>
+      <link rel="stylesheet" href="${rootURL}/plugin/jenkins-gretl/gretl.css" />
+      <div class="gretl" data-root="${rootURL}/" data-view="${view}" lang="de-CH">
+        <header class="gretl-header">
+          <div class="gretl-brand">
+            <img src="${rootURL}/${it.brandLogo}" alt="" width="22" height="22" />
+            <span>${it.displayName}</span>
+            <j:if test="${it.organizationName != ''}">
+              <small>${it.organizationName}</small>
+            </j:if>
+          </div>
+          <nav class="gretl-navigation" aria-label="GRETL">
+            <a href="${rootURL}/gretl/" aria-current="${(view == 'executions' or view == 'run') ? 'false' : 'page'}">Jobs</a>
+            <a href="${rootURL}/gretl/?view=executions" aria-current="${(view == 'executions' or view == 'run') ? 'page' : 'false'}">Ausführungen</a>
+          </nav>
+        </header>
+        <section aria-labelledby="gretl-title" class="gretl-page">
+          <j:choose>
+            <j:when test="${view == 'executions'}"><h1 id="gretl-title">Ausführungen</h1></j:when>
+            <j:when test="${view == 'start'}"><h1 id="gretl-title">Job starten</h1></j:when>
+            <j:when test="${view == 'run'}"><h1 id="gretl-title">Laufdetails</h1></j:when>
+            <j:otherwise><h1 id="gretl-title">Jobs</h1></j:otherwise>
+          </j:choose>
+          <p class="gretl-feedback" data-feedback="" role="status">Daten werden geladen …</p>
+          <div data-content=""></div>
+          <noscript>Die GRETL-Ansichten benötigen JavaScript.</noscript>
+        </section>
+      </div>
+      <script src="${rootURL}/plugin/jenkins-gretl/gretl.js" defer="defer"></script>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>

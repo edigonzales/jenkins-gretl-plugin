@@ -1,0 +1,8 @@
+import ch.so.agi.gretl.tasks.Gzip
+
+apply plugin: 'ch.so.agi.gretl'
+
+tasks.register('pack', Gzip) {
+    dataFile = file('datenquelle-fehlt.txt')
+    gzipFile = file('build/result.txt.gz')
+}

@@ -1,0 +1,2 @@
+Original GRETL 2
+Linie A → B

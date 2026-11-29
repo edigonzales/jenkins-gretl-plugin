@@ -1,0 +1,25 @@
+version: 2
+name: Textdatei verarbeiten
+description: Liest eine UTF-8-Textdatei und gibt Inhalt und Originaldateiname als komprimiertes JSON aus.
+tags: [Datei, Formular]
+profile: gretl3
+timeoutMinutes: 10
+parameters:
+  - id: attachment
+    label: Textdatei
+    description: UTF-8-Datei mit Endung .txt. Maximal 4096 Bytes.
+    type: file
+    property: inputPath
+    originalNameProperty: inputName
+    required: true
+    extensions: [txt]
+    maxBytes: 4096
+  - id: remarks
+    label: Bemerkungen
+    type: multiline
+    property: uploadRemarks
+    maxLength: 512
+steps:
+  - name: Datei auswerten
+    task: pack
+artifacts: [build/result.txt.gz]

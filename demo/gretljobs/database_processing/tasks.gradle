@@ -1,0 +1,42 @@
+buildscript {
+    dependencies {
+        // Use the GRETL libraries loaded into the project by the image's init script.
+        classpath files(project.buildscript.configurations.classpath)
+    }
+}
+
+import ch.so.agi.gretl.tasks.CsvExport
+import ch.so.agi.gretl.tasks.Gzip
+import ch.so.agi.gretl.tasks.SqlExecutor
+
+apply plugin: 'ch.so.agi.gretl'
+
+def databaseSettings = ['dbUriProcessing', 'dbUserProcessing', 'dbPwdProcessing'].collect { project.property(it) }
+def scripts = file('../database_processing')
+def outputCsv = file('build/result.csv')
+
+tasks.register('prepareDatabase', SqlExecutor) {
+    database = databaseSettings
+    sqlFiles = files(new File(scripts, 'prepare.sql'))
+}
+
+tasks.register('queryDatabase', SqlExecutor) {
+    database = databaseSettings
+    sqlFiles = files(new File(scripts, 'result.sql'))
+}
+
+tasks.register('exportDatabase', CsvExport) {
+    database = databaseSettings
+    schemaName = 'gretl_output'
+    tableName = 'gretl_demo_result'
+    firstLineIsHeader = true
+    attributes = ['wkt', 'srid']
+    dataFile = outputCsv
+    doFirst { outputCsv.parentFile.mkdirs() }
+}
+
+tasks.register('packDatabase', Gzip) {
+    dependsOn 'exportDatabase'
+    dataFile = outputCsv
+    gzipFile = file('build/result.txt.gz')
+}

@@ -1,0 +1,93 @@
+name: jenkins-gretl-demo
+x-agent: &agent
+  image: ${COMPOSE_PROJECT_NAME}-agent
+  build:
+    context: .
+    dockerfile: docker/agent.Dockerfile
+  depends_on:
+    - controller
+  restart: on-failure
+  networks: [default, processing]
+x-agent-environment: &agent-environment
+  JENKINS_URL: http://controller:8080/jenkins/
+  JENKINS_WEB_SOCKET: "true"
+  JENKINS_AGENT_WORKDIR: /work
+  GRETL_NETWORK: ${COMPOSE_PROJECT_NAME}_processing
+services:
+  controller:
+    image: ${COMPOSE_PROJECT_NAME}-controller
+    build:
+      context: .
+      dockerfile: docker/controller.Dockerfile
+    environment:
+      JENKINS_OPTS: --prefix=/jenkins
+      JAVA_OPTS: -Djenkins.install.runSetupWizard=false
+      CASC_JENKINS_CONFIG: /usr/share/jenkins/jenkins.yaml
+      GRETL_DEMO_PORT: ${GRETL_DEMO_PORT:-18080}
+      GRETL_DEMO_SHARED_VOLUME: ${COMPOSE_PROJECT_NAME}-shared
+    ports:
+      - 127.0.0.1:${GRETL_DEMO_PORT:-18080}:8080
+    volumes:
+      - controller-home:/var/jenkins_home
+      - secret2:/agent-secrets/gretl2
+      - secret3:/agent-secrets/gretl3
+      - secret3alt:/agent-secrets/gretl3-alt
+  gretl2:
+    <<: *agent
+    environment:
+      <<: *agent-environment
+      JENKINS_AGENT_NAME: gretl2
+      GRETL_IMAGE: sogis/gretl:2@sha256:3849557c8f4c39dbcc55441c9741d722c651c93b6067d62dbd0a498aa35bf517
+      GRETL_WORKSPACE_VOLUME: ${COMPOSE_PROJECT_NAME}-gretl2-work
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - work2:/work
+      - secret2:/run/agent-secret:ro
+  gretl3:
+    <<: *agent
+    environment:
+      <<: *agent-environment
+      JENKINS_AGENT_NAME: gretl3
+      GRETL_IMAGE: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
+      GRETL_WORKSPACE_VOLUME: ${COMPOSE_PROJECT_NAME}-gretl3-work
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - work3:/work
+      - shared:/demo-shared:ro
+      - secret3:/run/agent-secret:ro
+  gretl3-alt:
+    <<: *agent
+    profiles: [replacement]
+    environment:
+      <<: *agent-environment
+      JENKINS_AGENT_NAME: gretl3-alt
+      GRETL_IMAGE: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
+      GRETL_WORKSPACE_VOLUME: ${COMPOSE_PROJECT_NAME}-gretl3-alt-work
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - work3alt:/work
+      - shared:/demo-shared:ro
+      - secret3alt:/run/agent-secret:ro
+  git-fixture:
+    build:
+      context: .
+      dockerfile: docker/git-fixture.Dockerfile
+  mailpit:
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
+    ports:
+      - 127.0.0.1:${GRETL_DEMO_MAIL_PORT:-18025}:8025
+networks:
+  processing:
+volumes:
+  controller-home:
+  secret2:
+  secret3:
+  secret3alt:
+  work2:
+    name: ${COMPOSE_PROJECT_NAME}-gretl2-work
+  work3:
+    name: ${COMPOSE_PROJECT_NAME}-gretl3-work
+  work3alt:
+    name: ${COMPOSE_PROJECT_NAME}-gretl3-alt-work
+  shared:
+    name: ${COMPOSE_PROJECT_NAME}-shared

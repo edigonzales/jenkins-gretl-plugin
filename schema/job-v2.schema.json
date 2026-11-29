@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GRETL-Job V2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "name", "description", "profile", "steps"],
+  "properties": {
+    "version": {"type": "integer", "const": 2},
+    "name": {"$ref": "#/$defs/title"},
+    "description": {"type": "string", "pattern": "\\S", "maxLength": 1000},
+    "tags": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 12,
+      "items": {"$ref": "#/$defs/title"}
+    },
+    "profile": {"$ref": "#/$defs/identifier"},
+    "processingDatabase": {"type": "boolean", "default": false},
+    "volumes": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpus": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "memoryMiB": {"type": "integer", "minimum": 6, "maximum": 2147483647},
+        "notification": {"$ref": "#/$defs/identifier"},
+        "lockResource": {"$ref": "#/$defs/identifier"}
+      }
+    },
+    "timeoutMinutes": {"type": "integer", "minimum": 1, "maximum": 10080, "default": 360},
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cron"],
+      "properties": {
+        "cron": {"type": "string", "pattern": "\\S", "maxLength": 300},
+        "parameters": {
+          "type": "object", "maxProperties": 24, "propertyNames": {"$ref": "#/$defs/property"},
+          "additionalProperties": {"$ref": "#/$defs/automatedValue"}
+        }
+      }
+    },
+    "onSuccess": {
+      "type": "array", "minItems": 1, "maxItems": 12,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["job"],
+        "properties": {
+          "job": {"type": "string", "maxLength": 100, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(?:/[A-Za-z0-9][A-Za-z0-9_-]*)*$"},
+          "parameters": {
+            "type": "object", "maxProperties": 24, "propertyNames": {"$ref": "#/$defs/property"},
+            "additionalProperties": {
+              "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": false,
+              "properties": {"from": {"$ref": "#/$defs/property"}, "value": {"$ref": "#/$defs/automatedValue"}}
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "type": "array",
+      "maxItems": 24,
+      "items": {"$ref": "#/$defs/parameter"}
+    },
+    "artifacts": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 40,
+      "items": {"$ref": "#/$defs/artifactPath"}
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "if": {"required": ["review"]},
+        "then": {"$ref": "#/$defs/reviewStep"},
+        "else": {"$ref": "#/$defs/taskStep"}
+      }
+    }
+  },
+  "$defs": {
+    "automatedValue": {"type": ["string", "boolean", "integer"], "maxLength": 16000},
+    "artifactPath": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$",
+      "maxLength": 240
+    },
+    "taskStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "task"],
+      "properties": {
+        "name": {"$ref": "#/$defs/title"},
+        "task": {"type": "string", "pattern": "^:?[A-Za-z0-9][A-Za-z0-9_.-]*(?::[A-Za-z0-9][A-Za-z0-9_.-]*)*$", "maxLength": 120}
+      }
+    },
+    "reviewStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "review"],
+      "properties": {
+        "name": {"$ref": "#/$defs/title"},
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["message", "submitters", "timeoutSeconds"],
+          "properties": {
+            "message": {"type": "string", "pattern": "\\S", "maxLength": 1000},
+            "submitters": {
+              "type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[A-Za-z0-9@._-]+$", "maxLength": 128}
+            },
+            "timeoutSeconds": {"type": "integer", "minimum": 5, "maximum": 604800},
+            "comment": {"type": "boolean"},
+            "artifacts": {
+              "type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true,
+              "items": {"$ref": "#/$defs/artifactPath"}
+            },
+            "checkpoint": {
+              "type": "array", "minItems": 1, "maxItems": 40, "uniqueItems": true,
+              "items": {"$ref": "#/$defs/artifactPath", "pattern": "^build/(?!in(?:/|$))"}
+            },
+            "repeat": {
+              "type": "array", "minItems": 1, "maxItems": 20,
+              "items": {"$ref": "#/$defs/taskStep"}
+            }
+          }
+        }
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "type", "property"],
+      "properties": {
+        "id": {"$ref": "#/$defs/property"},
+        "label": {"$ref": "#/$defs/title"},
+        "description": {"type": "string", "maxLength": 500},
+        "type": {"enum": ["text", "multiline", "integer", "boolean", "choice", "file"]},
+        "property": {"$ref": "#/$defs/property"},
+        "required": {"type": "boolean"},
+        "default": {"type": ["string", "boolean", "integer"]},
+        "minLength": {"type": "integer", "minimum": 0, "maximum": 16000},
+        "maxLength": {"type": "integer", "minimum": 1, "maximum": 16000},
+        "min": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+        "max": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+        "choices": {
+          "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/title"}
+        },
+        "extensions": {
+          "type": "array", "minItems": 1, "maxItems": 12, "uniqueItems": true,
+          "items": {"enum": ["txt", "csv", "xtf", "itf", "xml", "json", "geojson", "zip", "xlsx", "gpkg"]}
+        },
+        "maxBytes": {"type": "integer", "minimum": 1, "maximum": 16777216},
+        "originalNameProperty": {"$ref": "#/$defs/property"}
+      }
+    },
+    "property": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$", "maxLength": 64},
+    "title": {"type": "string", "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$", "maxLength": 100},
+    "identifier": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$", "maxLength": 64}
+  }
+}

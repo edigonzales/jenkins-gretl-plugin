@@ -1,0 +1,25 @@
+version: 2
+name: Zeitgesteuerte Verarbeitung
+description: Verarbeitet die konfigurierte Meldung im administrativ zugeordneten Laufzeitprofil.
+tags: [Automation]
+profile: gretl3
+volumes: [shared]
+execution:
+  memoryMiB: 768
+  notification: demo
+timeoutMinutes: 10
+parameters:
+  - id: message
+    label: Meldung
+    type: text
+    property: automationMessage
+    required: true
+    default: Tägliche GRETL-Demo
+steps:
+  - name: Meldung im gemeinsamen Volume verarbeiten
+    task: pack
+artifacts: [build/result.txt.gz]
+schedule:
+  cron: 'H 3 * * *'
+  parameters:
+    message: Tägliche GRETL-Demo

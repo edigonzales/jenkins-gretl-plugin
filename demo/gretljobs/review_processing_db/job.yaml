@@ -1,0 +1,21 @@
+version: 2
+name: PostGIS-Verarbeitung nach Freigabe
+description: Bereitet eine Geometrie in PostGIS vor und exportiert sie nach der Freigabe desselben Laufs.
+tags: [Datenbank, Freigabe]
+profile: gretl3
+processingDatabase: true
+timeoutMinutes: 12
+steps:
+  - name: PostGIS-Daten vorbereiten
+    task: prepareDatabase
+  - name: PostGIS-Zwischenstand freigeben
+    review:
+      message: Die vorbereitete PostGIS-Geometrie für den Export freigeben.
+      submitters: [demo-review]
+      timeoutSeconds: 480
+      comment: true
+  - name: PostGIS-Verarbeitungsstand prüfen
+    task: queryDatabase
+  - name: PostGIS-Ergebnis publizieren
+    task: packDatabase
+artifacts: [build/result.txt.gz]

@@ -1,0 +1,46 @@
+name: Verify plugin
+on:
+  push:
+    paths-ignore:
+      - '**/*.md'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile replacement config --quiet
+      - run: docker compose up --build -d
+      - run: python3 integration-tests/smoke.py
+      - run: python3 integration-tests/job_contract.py
+      - run: python3 integration-tests/branch_catalog.py
+      - run: python3 integration-tests/parameters.py
+      - run: python3 integration-tests/run_details.py
+      - run: python3 integration-tests/automation.py
+      - run: python3 integration-tests/resources.py
+      - run: python3 integration-tests/notifications.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm --prefix integration-tests ci
+      - run: npm --prefix integration-tests exec -- playwright install --with-deps chromium
+      - run: npm --prefix integration-tests run test:ui
+      - name: Export tested HPI
+        run: |
+          mkdir -p target
+          docker compose cp controller:/var/jenkins_home/plugins/jenkins-gretl.jpi target/jenkins-gretl.hpi
+          sha256sum target/jenkins-gretl.hpi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jenkins-gretl-hpi
+          path: target/jenkins-gretl.hpi
+          if-no-files-found: error
+      - run: docker compose --profile replacement logs --no-color
+        if: failure()
+      - run: docker compose --profile replacement down --volumes
+        if: always()

@@ -1,0 +1,397 @@
+@font-face {
+  font-family: "GRETL Source Sans 3";
+  src: url("fonts/source-sans-3.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "GRETL JetBrains Mono";
+  src: url("fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* Neutral-blue tokens adapted from Datenwerkstatt. See licenses/datenwerkstatt-MIT.txt. */
+.gretl {
+  --dw-surface: #fff;
+  --dw-surface-subtle: #f3f5f7;
+  --dw-surface-neutral: #eef1f4;
+  --dw-text: #25313c;
+  --dw-text-secondary: #5b6673;
+  --dw-border-subtle: #d9dfe5;
+  --dw-border-control: #7c8793;
+  --dw-action-bg: #2b5c8a;
+  --dw-action-bg-hover: #234e75;
+  --dw-action-bg-pressed: #1d4162;
+  --dw-action-fg: #fff;
+  --dw-link: #2b5c8a;
+  --dw-selection-bg: #eaf1f8;
+  --dw-selection-border: #2b5c8a;
+  --dw-focus-ring: #0b5fff;
+  --dw-info-fg: #245c83;
+  --dw-info-bg: #ecf3f9;
+  --dw-success-fg: #276749;
+  --dw-success-bg: #ebf5ef;
+  --dw-warning-fg: #8a5700;
+  --dw-warning-bg: #fff4db;
+  --dw-error-fg: #b42318;
+  --dw-error-bg: #fef3f2;
+  --dw-danger-bg: #b42318;
+  --dw-danger-bg-hover: #912018;
+  --dw-danger-fg: #fff;
+  --dw-disabled-bg: #eceff2;
+  --dw-disabled-text: #626d79;
+  --dw-radius-control: 4px;
+  --dw-font-ui: "GRETL Source Sans 3", system-ui, sans-serif;
+  --dw-font-code: "GRETL JetBrains Mono", ui-monospace, monospace;
+  box-sizing: border-box;
+  font: 400 1rem/1.5 var(--dw-font-ui);
+  font-synthesis: none;
+  color: var(--dw-text);
+  color-scheme: light;
+  background: var(--dw-surface);
+  max-width: 1120px;
+  margin: 12px auto 48px;
+  padding: 0 24px 32px;
+  overflow-wrap: anywhere;
+}
+
+.gretl *, .gretl *::before, .gretl *::after {
+  box-sizing: inherit;
+}
+
+.gretl h1, .gretl h2, .gretl p, .gretl dl, .gretl dd {
+  margin: 0;
+}
+
+.gretl h1 {
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.2;
+  margin-bottom: 20px;
+}
+
+.gretl h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.gretl a, .gretl a:visited {
+  color: var(--dw-link);
+  text-decoration: underline;
+}
+
+.gretl :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--dw-focus-ring);
+  outline-offset: 2px;
+}
+
+.gretl code, .gretl pre {
+  font-family: var(--dw-font-code);
+}
+
+.gretl-header, .gretl-brand, .gretl-navigation, .gretl-toolbar, .gretl-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.gretl-header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--dw-border-subtle);
+  padding: 16px 0;
+  margin-bottom: 32px;
+}
+
+.gretl-brand {
+  gap: 8px;
+  font-weight: 600;
+  font-size: 1.125rem;
+}
+
+.gretl-brand small {
+  color: var(--dw-text-secondary);
+  font-size: .875rem;
+  font-weight: 400;
+}
+
+.gretl-navigation, .gretl-actions {
+  gap: 8px;
+}
+
+.gretl-navigation a, .gretl .gretl-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--dw-radius-control);
+  font: 500 1rem/1.3 var(--dw-font-ui);
+  text-decoration: none;
+}
+
+.gretl-navigation a[aria-current="page"] {
+  background: var(--dw-selection-bg);
+  border-color: var(--dw-selection-border);
+}
+
+.gretl .gretl-button, .gretl .gretl-button:visited {
+  background: var(--dw-action-bg);
+  color: var(--dw-action-fg);
+  cursor: pointer;
+}
+
+.gretl .gretl-button:hover {
+  background: var(--dw-action-bg-hover);
+}
+
+.gretl .gretl-button:active {
+  background: var(--dw-action-bg-pressed);
+}
+
+.gretl .gretl-button:disabled {
+  background: var(--dw-disabled-bg);
+  color: var(--dw-disabled-text);
+  cursor: default;
+}
+
+.gretl .gretl-secondary, .gretl .gretl-secondary:visited {
+  background: var(--dw-surface);
+  border-color: var(--dw-border-control);
+  color: var(--dw-link);
+}
+
+.gretl .gretl-secondary:hover, .gretl .gretl-navigation a:hover {
+  background: var(--dw-selection-bg);
+}
+
+.gretl-toolbar {
+  align-items: end;
+  margin-bottom: 16px;
+}
+
+.gretl-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.gretl-field :where(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--dw-border-control);
+  border-radius: var(--dw-radius-control);
+  background: var(--dw-surface);
+  color: var(--dw-text);
+  padding: 8px;
+  font: inherit;
+}
+
+.gretl-search {
+  flex: 1 1 240px;
+}
+
+.gretl-job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 20px;
+  padding: 16px 0;
+  border-top: 1px solid var(--dw-border-subtle);
+}
+
+.gretl-job h2 + p, .gretl-job p + dl {
+  margin-top: 4px;
+}
+
+.gretl-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: .875rem;
+  color: var(--dw-text-secondary);
+}
+
+.gretl-metadata dt {
+  font-weight: 600;
+}
+
+.gretl .gretl-feedback {
+  margin-bottom: 12px;
+  color: var(--dw-text-secondary);
+}
+
+.gretl .gretl-feedback:empty {
+  margin: 0;
+}
+
+.gretl-error {
+  color: var(--dw-error-fg);
+}
+
+.gretl-scroll {
+  overflow-x: auto;
+}
+
+.gretl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.gretl-table :where(th, td) {
+  padding: 12px;
+  border-bottom: 1px solid var(--dw-border-subtle);
+  text-align: left;
+  vertical-align: top;
+}
+
+.gretl-table th {
+  background: var(--dw-surface-subtle);
+  font-weight: 600;
+}
+
+.gretl-status {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: var(--dw-radius-control);
+  background: var(--dw-surface-neutral);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.gretl-success { color: var(--dw-success-fg); background: var(--dw-success-bg); }
+.gretl-running { color: var(--dw-info-fg); background: var(--dw-info-bg); }
+.gretl-failure { color: var(--dw-error-fg); background: var(--dw-error-bg); }
+.gretl-unstable, .gretl-review { color: var(--dw-warning-fg); background: var(--dw-warning-bg); }
+
+.gretl-start {
+  max-width: 640px;
+  display: grid;
+  gap: 16px;
+}
+
+.gretl-start form {
+  display: grid;
+  gap: 16px;
+}
+
+@media (max-width: 640px) {
+  .gretl { padding-inline: 12px; }
+  .gretl-header { margin-bottom: 24px; }
+  .gretl-job { grid-template-columns: minmax(0, 1fr); }
+}
+
+
+.gretl-field :where(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--dw-error-fg);
+}
+
+.gretl-field .gretl-hint {
+  font-size: .875rem;
+  font-weight: 400;
+  color: var(--dw-text-secondary);
+}
+
+.gretl .gretl-danger {
+  border-color: var(--dw-danger-bg);
+  background: var(--dw-surface);
+  color: var(--dw-danger-bg);
+}
+
+.gretl .gretl-danger:hover {
+  background: var(--dw-danger-bg-hover);
+  color: var(--dw-danger-fg);
+}
+
+.gretl-run-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.gretl-run-summary .gretl-metadata {
+  margin-top: 8px;
+}
+
+.gretl-run-section {
+  margin: 0 0 24px;
+}
+
+.gretl-run-section h2, .gretl-run-section summary {
+  margin-bottom: 8px;
+}
+
+.gretl-run-section summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.gretl-review-form {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+}
+
+.gretl-review-form p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.gretl-flow, .gretl-files {
+  display: grid;
+  gap: 8px;
+  margin-block: 0;
+  padding-inline-start: 24px;
+}
+
+.gretl-flow .gretl-status {
+  margin-inline-start: 8px;
+}
+
+.gretl-metadata.gretl-values {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 4fr);
+  gap: 8px 12px;
+}
+
+.gretl-values dd {
+  white-space: pre-wrap;
+}
+
+.gretl-log {
+  min-height: 120px;
+  max-height: 440px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 12px;
+  border: 1px solid var(--dw-border-subtle);
+  border-radius: var(--dw-radius-control);
+  background: var(--dw-surface-subtle);
+  color: var(--dw-text);
+  font-size: .875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gretl-log mark {
+  background: var(--dw-warning-bg);
+  color: var(--dw-warning-fg);
+}
+
+.gretl-queued {
+  background: var(--dw-warning-bg);
+  color: var(--dw-warning-fg);
+}
+
+@media (max-width: 480px) {
+  .gretl-metadata.gretl-values { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,0 +1,146 @@
+jenkins:
+  numExecutors: 0
+  mode: EXCLUSIVE
+  systemMessage: "Lokale GRETL-Demo"
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: demo-admin
+          password: demo-admin
+        - id: demo-starter
+          password: demo-starter
+        - id: demo-review
+          password: demo-review
+        - id: demo-reader
+          password: demo-reader
+        - id: demo-limited
+          password: demo-limited
+        - id: demo-automation
+          password: demo-automation
+  authorizationStrategy:
+    projectMatrix:
+      entries:
+        - user:
+            name: demo-admin
+            permissions:
+              - Overall/Administer
+        - user:
+            name: demo-starter
+            permissions:
+              - Overall/Read
+              - Job/Read
+              - Job/Build
+              - Job/Cancel
+        - user:
+            name: demo-review
+            permissions:
+              - Overall/Read
+              - Job/Read
+        - user:
+            name: demo-reader
+            permissions:
+              - Overall/Read
+              - Job/Read
+        - user:
+            name: demo-limited
+            permissions:
+              - Overall/Read
+        - user:
+            name: demo-automation
+            permissions:
+              - Overall/Read
+              - Job/Read
+              - Job/Build
+  nodes:
+    - permanent:
+        name: gretl2
+        labelString: demo-gretl2
+        mode: EXCLUSIVE
+        numExecutors: 1
+        remoteFS: /work
+        launcher: inbound
+    - permanent:
+        name: gretl3
+        labelString: demo-gretl3
+        mode: EXCLUSIVE
+        numExecutors: 1
+        remoteFS: /work
+        launcher: inbound
+    - permanent:
+        name: gretl3-alt
+        labelString: demo-gretl3
+        mode: EXCLUSIVE
+        numExecutors: 1
+        remoteFS: /work
+        launcher: inbound
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: demo-processing
+              username: demo
+              password: demo
+unclassified:
+  lockableResourcesManager:
+    allowEphemeralResources: false
+    declaredResources:
+      - name: demo-shared-target
+      - name: demo-external-target
+  location:
+    url: "http://localhost:${GRETL_DEMO_PORT}/jenkins/"
+    adminAddress: jenkins@example.invalid
+  mailer:
+    smtpHost: mailpit
+    smtpPort: "1025"
+  gretl:
+    sourceUrl: git://git-fixture/gretljobs.git
+    branches: ['*']
+    automationUser: demo-automation
+    scheduleBranches: [main]
+    scheduleProfiles: [gretl3]
+    retainedBuilds: 50
+    defaults:
+      cpus: 1
+      memoryMiB: 768
+    limits:
+      cpus: 4
+      memoryMiB: 2048
+    profiles:
+      - name: gretl2
+        branches: [main]
+        nodeLabel: demo-gretl2
+        image: sogis/gretl:2@sha256:3849557c8f4c39dbcc55441c9741d722c651c93b6067d62dbd0a498aa35bf517
+      - name: gretl3
+        branches: ['*']
+        nodeLabel: demo-gretl3
+        image: sogis/gretl:3@sha256:c23ffb8777636e2e1e6b0ed75e6589f6589850710af2d6ba529a3abb49d2a0b2
+        defaults:
+          memoryMiB: 896
+    processingDatabase:
+      branches: [main]
+      image: sogis/postgis:16-3.4@sha256:92fca8268c7839809f7387a0beddbc53d8b451f7b5338c7f7b6274d523935d6c
+      databaseCredentialsId: demo-processing
+    volumes:
+      - alias: shared
+        name: ${GRETL_DEMO_SHARED_VOLUME}
+        branches: [main, feature/branch-only]
+        readOnly: false
+        lockResource: demo-shared-target
+      - alias: shared-alternate
+        name: ${GRETL_DEMO_SHARED_VOLUME}
+        branches: [main, feature/branch-only]
+        readOnly: false
+        lockResource: demo-shared-target
+      - alias: reference
+        name: ${GRETL_DEMO_SHARED_VOLUME}
+        branches: ['*']
+    notifications:
+      - alias: demo
+        to: demo@example.invalid
+        branches: [main, feature/branch-only]
+    locks:
+      - name: demo-external-target
+        branches: [main, feature/branch-only]
