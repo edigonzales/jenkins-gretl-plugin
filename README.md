@@ -1,8 +1,13 @@
 # Jenkins GRETL Plugin
 
-Das Plugin bringt GRETL-Jobdefinitionen, Startformulare, Freigaben und Ergebnisse in Jenkins zusammen. Ein Jobverzeichnis enthält `job.yaml`, `build.gradle` und die benötigten Fachdateien. Die gemeinsame Pipeline wird im Jenkins-Plugin ausgeliefert. Der [Jobvertrag V2](schema/README.md) beschreibt explizite Processing- und Volume-Anforderungen. Die [Migrationsanleitung](docs/MIGRATION.md#jobvertrag-v1-auf-v2-umstellen) zeigt die gemeinsame Umstellung von Jobdateien und Jenkins-Konfiguration.
+Das Plugin bringt GRETL-Jobs, Startformulare, Freigaben und Ergebnisse in Jenkins zusammen. GRETL führt die fachlichen Gradle-Tasks in seinen Original-Images aus.
 
-## Lokaler Einstieg
+- [GRETL-Jobs starten und freigeben](docs/RUN_JOBS.md) für Personen, die Jobs ausführen, Ergebnisse herunterladen oder Prüfentscheide treffen.
+- [GRETL-Jobs erstellen](docs/AUTHOR_JOBS.md) für Personen, die `job.yaml` und `build.gradle` im Job-Repository pflegen.
+- [Jenkins einrichten und betreiben](docs/OPERATIONS.md) für die Installation, Konfiguration und den Betrieb.
+- [Technische Erläuterungen zum Wechsel](docs/TECHNICAL_CHANGES.md) zu Branches, Freigaben, Processing-Daten und der Migration vom Jobgenerator.
+
+## Lokale Compose-Demo
 
 Voraussetzung ist Docker Engine mit Compose und Unterstützung für Docker-Volume-Unterpfade. Geprüft ist Engine 29. Der Build benötigt Zugriff auf die Jenkins-, Maven- und Container-Registries. Der Demo-Build unterstützt Linux-Container auf amd64 und arm64. Der erste Start baut das HPI und initialisiert Jenkins und das lokale Job-Git automatisch.
 
@@ -10,13 +15,11 @@ Voraussetzung ist Docker Engine mit Compose und Unterstützung für Docker-Volum
 docker compose up --build
 ```
 
-Jenkins öffnet unter [localhost:18080/jenkins/](http://localhost:18080/jenkins/). Die synthetischen Benutzer `demo-admin`, `demo-starter`, `demo-review`, `demo-reader` und `demo-limited` verwenden ihren Namen als Passwort. Port und Test-URL lassen sich mit `GRETL_DEMO_PORT` und `GRETL_TEST_URL` gemeinsam umstellen.
+Die [GRETL-Demo in Jenkins](http://localhost:18080/jenkins/gretl/) ist nach dem Start erreichbar. Die synthetischen Benutzer `demo-admin`, `demo-starter`, `demo-review`, `demo-reader` und `demo-limited` verwenden ihren Namen als Passwort. Port und Test-URL lassen sich mit `GRETL_DEMO_PORT` und `GRETL_TEST_URL` gemeinsam umstellen.
 
 Der Controller hat keine Build-Executors. Die Agents verbinden sich automatisch, verwenden den lokalen Docker-Socket und teilen mit GRETL jeweils nur den Unterpfad des laufbezogenen Workspace. Der Socket berechtigt den Agent zur Verwaltung des lokalen Docker-Daemons. Verwende die Demo-Agents ausschliesslich für die lokale synthetische Umgebung. GRETL und der Controller erhalten keinen Socket.
 
-Ein Job mit `processingDatabase: true` erhält vor seinem ersten GRETL-Task einen eigenen PostGIS-Container. Während einer Freigabe bleibt dieser Container bestehen und der Agent gibt den Executor frei. Die [Betriebsanleitung](docs/OPERATIONS.md#processing-datenbank-pro-lauf) beschreibt Konfiguration, Wiederanlauf und Bereinigung.
-
-Die beiden einfachen Jobs laufen über die im HPI enthaltene Pipeline und ihre [YAML-Definitionen](schema/README.md). Der Test des Jobvertrags startet sie über den serverseitigen Einstieg und prüft ungültige Definitionen, Rechte und das Warten auf einen Agent. Jobs, Start und Ausführungen sind unter [Jenkins GRETL](http://localhost:18080/jenkins/gretl/) erreichbar.
+## Plugin bauen und prüfen
 
 ```sh
 # JDK 21 und unzip für den lokalen HPI-Build
@@ -60,7 +63,7 @@ Den aktuellen Nachweis pro Phase führt der [Implementierungsstand](docs/IMPLEME
 - [Spezifikation und Abnahme](SPEC.md)
 - [Implementierungsplan](IMPLEMENTATION_PLAN.md)
 - [Architektur](docs/ARCHITECTURE.md)
-- [Betrieb und Automation](docs/OPERATIONS.md)
+- [Jobvertrag V2](schema/README.md)
 - [Laufzeiten und Kompatibilität](docs/COMPATIBILITY.md)
 - [Bestandsanalyse und Migration](docs/MIGRATION.md)
 - [Designsystem](docs/DESIGN_SYSTEM.md)

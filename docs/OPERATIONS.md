@@ -1,14 +1,38 @@
-# Betrieb und Automation
+# Jenkins einrichten und betreiben
+
+## HPI installieren und ersten Lauf prüfen
+
+Verwende für die Ersteinrichtung eine Testinstanz. Das HPI-Manifest nennt die erforderliche Jenkins-Basis (`Jenkins-Version`) und die Plugin-Abhängigkeiten (`Plugin-Dependencies`). Die geprüften Versionen betreffen die Compose-Demo. Für den bestehenden Jenkins sind Core, Java, Remoting und die HPI-Aktivierung noch zu verifizieren. [Laufzeiten und Kompatibilität](COMPATIBILITY.md) · [Plugin-Versionen der Demo](../docker/plugins.txt)
+
+1. **HPI installieren.** Verwende das geprüfte `jenkins-gretl.hpi` aus dem Workflow-Artefakt `jenkins-gretl-hpi` oder dem lokalen Export. Stelle seine Abhängigkeiten und das Plugin Configuration as Code bereit. Lade das HPI unter **Manage Jenkins → Plugins → Advanced settings → Deploy Plugin** hoch. Starte den Controller neu und prüfe unter **Installed**, ob `jenkins-gretl` aktiv ist. Für ein Upgrade mit bestehenden Jobs beachte die Migrationsschritte. [Lokaler HPI-Export](../README.md#plugin-bauen-und-prüfen) · [Jenkins-Installationsanleitung](https://www.jenkins.io/doc/book/managing/plugins/#advanced-installation) · [Migration](MIGRATION.md)
+2. **Git-Quelle hinterlegen.** Setze in der Jenkins Configuration as Code (JCasC) unter `unclassified.gretl` die `sourceUrl` und die erlaubten `branches`. Verwende eine vollständige Git-URL wie `https://git.example.org/team/jobs.git` oder `ssh://git@git.example.org/team/jobs.git`. Für ein privates Repository hinterlege den passenden Lesezugang in Jenkins Credentials und gib seine ID als `sourceCredentialsId` an. Controller und Agent brauchen Zugriff auf die Quelle, da der Controller den Katalog liest und der Agent den festgelegten Stand auscheckt. [Branch-Konfiguration](#jenkins-konfigurieren)
+3. **Agent und Profil einrichten.** Verbinde einen Linux-Agent mit Docker-Zugriff, Arbeitsvolume und Docker-Netz. Setze im Profil unter `unclassified.gretl.profiles` den Namen, das `nodeLabel`, die `branches` und das Original-GRETL-Image mit Digest. Verwende auf dem Agent dasselbe Label. Der Beispieljob verwendet `gretl3`. [Agent und Beispielprofil](#ressourcen-und-lebensdauer)
+4. **Konfiguration laden und Rechte vergeben.** Zeige mit `CASC_JENKINS_CONFIG` auf die JCasC-Datei. Jenkins lädt sie beim Start. Änderungen an der bestehenden Datei kannst du unter **Manage Jenkins → Configuration as Code** neu laden. Prüfe in der Knotenübersicht, ob der Agent online ist und das Profil-Label trägt. Stelle den Kompressionsjob in einem für Quelle und Profil zugelassenen Branch bereit. Gib der testenden Person `Overall/Read`, `Job/Read` und `Job/Build`. Bei Rechten pro Item öffne zuerst als Administrator den Branch im GRETL-Katalog, damit Jenkins das Item anlegt und du seine Rechte setzen kannst. [Rechtematrix](#rechte-vergeben) · [JCasC der Compose-Demo](../docker/jenkins.yaml)
+5. **Ersten Testlauf ausführen.** Öffne mit dem Startkonto die GRETL-Oberfläche unter `/gretl/` relativ zur Jenkins-Basis-URL. Wähle unter **Jobs** den Branch, starte den Job und öffne ihn unter **Ausführungen**. Prüfe den Status **Erfolgreich**, das Log und den Inhalt von `result.txt.gz`. In der Compose-Demo steht der Job **Textdatei mit GRETL 3 komprimieren** bereits auf `main` bereit. [Tutorial für den Beispieljob](AUTHOR_JOBS.md#ersten-job-auf-einem-testbranch-ausführen)
+
+## Rechte vergeben
+
+Für alle folgenden Aktionen braucht das Konto `Overall/Read` in Jenkins und `Job/Read` am nativen Item.
+
+| Aktion | Weitere Voraussetzung |
+| --- | --- |
+| Jobs, Läufe, Logs und Ergebnisse lesen | Die genannten Leserechte genügen. |
+| Job starten | `Job/Build` am Item. Quelle, Profil und angeforderte Ressourcen müssen den Branch zulassen. |
+| Eingereihten oder laufenden Job abbrechen | `Job/Cancel` am Item. |
+| Freigeben oder erneut prüfen | Jenkins erlaubt den Entscheid den in `review.submitters` eingetragenen Benutzern und Gruppen sowie Jenkins-Administratoren. Eine erneute Prüfung muss im Job deklariert sein. |
+| Wartenden Prüfschritt abbrechen | Freigabeberechtigung oder `Job/Cancel` am Item. |
 
 ## Jenkins konfigurieren
-
-Die administrative [Demo-Konfiguration](../docker/jenkins.yaml) zeigt die verfügbaren Schlüssel. Richte für automatische Starts ein eigenes Jenkins-Konto mit Overall/Read und den nötigen Job/Read- und Job/Build-Rechten ein. Das Konto benötigt keinen API-Token. Das Plugin prüft seine aktuelle Identität im Security Realm und die nativen Rechte am konkreten Ziel. Das konfigurierte Konto darf keine Jenkins-Administrationsrechte haben.
 
 Setze `unclassified.gretl.branches: ['*']`, um alle aktuell von der konfigurierten Git-Quelle gemeldeten Branches im Katalog anzubieten. Eine konkrete Liste beschränkt die Auswahl auf diese Namen. «Aktualisieren» übernimmt neu angelegte und gelöschte Branches. Der Katalog bevorzugt im automatischen Modus `main`, falls vorhanden.
 
 Setze `branches: ['*']` bei Testprofilen mit für alle Branches freigegebenen Agent-Umgebungen. Produktive Profile erhalten konkrete Branchnamen. Eine Branchliste enthält entweder `'*'` allein oder konkrete Namen. Ein Start erfordert die Freigabe der Quelle, des Profils und jeder angeforderten Ressource sowie die nativen Jenkins-Rechte.
 
 Eine Branch-Löschung entfernt den Eintrag aus der Auswahl. Native Queue-Einträge, offene Freigaben und die Historie bleiben erhalten. Ein noch anstehender Checkout benötigt weiterhin Zugriff auf die festgelegte Revision in Git.
+
+## Automatische Starts konfigurieren
+
+Richte für automatische Starts ein eigenes Jenkins-Konto mit `Overall/Read` und den nötigen `Job/Read`- und `Job/Build`-Rechten ein. Hinterlege seinen Benutzernamen als `unclassified.gretl.automationUser`. Das Plugin prüft die aktuelle Identität im Security Realm und die nativen Rechte am konkreten Ziel. Das Konto benötigt keinen API-Token und darf keine Jenkins-Administrationsrechte haben. [JCasC der Compose-Demo](../docker/jenkins.yaml)
 
 `scheduleBranches` und `scheduleProfiles` schalten Zeitpläne jeweils ausdrücklich frei. Verwende `scheduleBranches: [main]` für die üblichen produktiven Timer. Jenkins wertet die zugelassenen Definitionen einmal pro Minute mit seiner Cron-Syntax aus und prüft die Ressourcenfreigaben beim Einreihen. Eine Kennung pro Quelle, Branch, Job und Minute hält einen Wiederholungsaufruf in derselben Minute eindeutig. Der ermittelte Git-Commit wird beim Einreihen gespeichert. Verpasste Minuten werden übersprungen.
 
