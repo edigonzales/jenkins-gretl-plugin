@@ -3,6 +3,8 @@ name: Absichtlicher Fehler
 description: GRETL versucht, eine fehlende Eingabedatei zu komprimieren. Der Lauf zeigt den Grund im Log.
 tags: [Datei]
 profile: gretl3
+execution:
+  failureNotifications: [alw-fachkontakt]
 timeoutMinutes: 10
 steps:
   - name: Fehlende Datei komprimieren

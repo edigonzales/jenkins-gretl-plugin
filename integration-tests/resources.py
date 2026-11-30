@@ -7,9 +7,9 @@ from contextlib import contextmanager
 from urllib.parse import urlencode
 from uuid import uuid4
 
-from job_contract import fixture_commit, form, git_fixture
+from job_contract import fixture_commit, form, git_fixture, run_number
 from parameters import start
-from run_details import details, native_result, run_number
+from run_details import details, native_result
 from smoke import command, get_json, post, request, until
 
 COMPOSE = ("docker", "compose", "--profile", "replacement")

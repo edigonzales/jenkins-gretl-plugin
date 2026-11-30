@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import jenkins.agents.ControllerToAgentFileCallable;
 import jenkins.plugins.git.GitSCMSource;
@@ -39,6 +40,8 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
     private final String databaseCredentialsId;
     private final List<String> lockResources;
     private final String notificationTo;
+    private final List<String> failureTo;
+    private final List<String> timeoutTo;
     private final List<String> resourceEnvironment;
     private final String pluginVersion;
     private final int timeoutMinutes;
@@ -72,6 +75,8 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
         this.databaseCredentialsId = database == null ? null : database.getDatabaseCredentialsId();
         this.lockResources = new ArrayList<>(execution.lockResources());
         this.notificationTo = execution.notificationTo();
+        this.failureTo = new ArrayList<>(execution.failureTo());
+        this.timeoutTo = new ArrayList<>(execution.timeoutTo());
         this.resourceEnvironment = new ArrayList<>(execution.environment());
         this.pluginVersion = pluginVersion;
         this.timeoutMinutes = JobDefinition.timeout(definition);
@@ -274,6 +279,20 @@ public final class GretlBuild extends InvisibleAction implements Queue.QueueActi
 
     public String getNotificationTo() {
         return notificationTo;
+    }
+
+    public String notificationRecipients(String outcome, boolean timedOut) {
+        var recipients = new LinkedHashMap<String, String>();
+        if (notificationTo != null) {
+            recipients.put(notificationTo.toLowerCase(Locale.ROOT), notificationTo);
+        }
+        List<String> extra = "FAILURE".equals(outcome) ? failureTo : (timedOut ? timeoutTo : null);
+        if (extra != null) {
+            for (String address : extra) {
+                recipients.putIfAbsent(address.toLowerCase(Locale.ROOT), address);
+            }
+        }
+        return String.join(", ", recipients.values());
     }
 
     public List<String> resourceEnvironment() {

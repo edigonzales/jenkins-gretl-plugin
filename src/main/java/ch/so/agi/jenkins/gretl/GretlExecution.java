@@ -4,12 +4,14 @@ import static ch.so.agi.jenkins.gretl.GretlConfiguration.allowsBranch;
 import static ch.so.agi.jenkins.gretl.JobDefinition.error;
 
 import ch.so.agi.jenkins.gretl.GretlConfiguration.ExecutionDefaults;
+import ch.so.agi.jenkins.gretl.GretlConfiguration.Notification;
 import ch.so.agi.jenkins.gretl.GretlConfiguration.ProcessingDatabase;
 import ch.so.agi.jenkins.gretl.GretlConfiguration.Profile;
 import ch.so.agi.jenkins.gretl.GretlConfiguration.ResourceLimits;
 import com.fasterxml.jackson.databind.JsonNode;
 import hudson.model.labels.LabelAtom;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.TreeSet;
@@ -17,8 +19,8 @@ import jenkins.model.Jenkins;
 import org.jenkins.plugins.lockableresources.LockableResourcesManager;
 
 /** The approved runtime settings for one start. GretlBuild persists the values needed by the pipeline. */
-record GretlExecution(Profile profile, ProcessingDatabase database, String notificationTo, List<String> lockResources,
-                      List<String> environment) {
+record GretlExecution(Profile profile, ProcessingDatabase database, String notificationTo, List<String> failureTo,
+                      List<String> timeoutTo, List<String> lockResources, List<String> environment) {
     private static final ExecutionDefaults NO_DEFAULTS = new ExecutionDefaults(null, null, null, null);
     private static final ResourceLimits NO_LIMITS = new ResourceLimits(null, null);
 
@@ -66,12 +68,17 @@ record GretlExecution(Profile profile, ProcessingDatabase database, String notif
 
         String notification = requested.path("notification").asText(
                 overrides.getNotification() != null ? overrides.getNotification() : defaults.getNotification());
-        String notificationTo = null;
-        if (notification != null) {
-            notificationTo = config.getNotifications().stream()
-                    .filter(candidate -> candidate.getAlias().equals(notification) && allowsBranch(candidate.getBranches(), branch))
-                    .findFirst().orElseThrow(() -> error(path, "execution.notification", "Diese Benachrichtigung ist nicht freigegeben."))
-                    .getTo();
+        String notificationTo = notification == null ? null
+                : jobNotification(path, branch, config, notification, "execution.notification").getTo();
+        var failureNotifications = new LinkedHashSet<Notification>();
+        for (String alias : config.getFailureNotifications()) {
+            var target = notification(path, config, alias, "failureNotifications");
+            if (allowsBranch(target.getBranches(), branch)) {
+                failureNotifications.add(target);
+            }
+        }
+        for (JsonNode alias : requested.path("failureNotifications")) {
+            failureNotifications.add(jobNotification(path, branch, config, alias.asText(), "execution.failureNotifications"));
         }
 
         // A job can add a lock. It cannot override the locks required by administration or a volume.
@@ -96,10 +103,27 @@ record GretlExecution(Profile profile, ProcessingDatabase database, String notif
             }
         }
 
-        return new GretlExecution(profile, database, notificationTo, List.copyOf(locks), List.of(
+        return new GretlExecution(profile, database, notificationTo,
+                failureNotifications.stream().map(Notification::getTo).toList(),
+                failureNotifications.stream().filter(Notification::isIncludeTimeouts).map(Notification::getTo).toList(),
+                List.copyOf(locks), List.of(
                 "GRETL_CPUS=" + Objects.toString(cpus, ""),
                 "GRETL_MEMORY_MIB=" + Objects.toString(memory, ""),
                 "GRETL_VOLUME_MOUNTS=" + String.join(" ", mounts)));
+    }
+
+    private static Notification notification(String path, GretlConfiguration config, String alias, String field) {
+        return config.getNotifications().stream().filter(candidate -> candidate.getAlias().equals(alias))
+                .findFirst().orElseThrow(() -> error(path, field, "Die Benachrichtigung „" + alias + "“ ist nicht freigegeben."));
+    }
+
+    private static Notification jobNotification(
+            String path, String branch, GretlConfiguration config, String alias, String field) {
+        var target = notification(path, config, alias, field);
+        if (!allowsBranch(target.getBranches(), branch)) {
+            throw error(path, field, "Die Benachrichtigung „" + alias + "“ ist für diesen Branch nicht freigegeben.");
+        }
+        return target;
     }
 
     private static Integer size(String path, JsonNode requested, String field, Integer override, Integer defaultValue,

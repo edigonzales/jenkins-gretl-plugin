@@ -15,6 +15,16 @@
       "items": {"$ref": "#/$defs/title"}
     },
     "profile": {"$ref": "#/$defs/identifier"},
+    "authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "startGroups": {
+          "type": "array", "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[A-Za-z0-9@._-]+$", "maxLength": 128}
+        }
+      }
+    },
     "processingDatabase": {"type": "boolean", "default": false},
     "volumes": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
     "execution": {
@@ -24,6 +34,9 @@
         "cpus": {"type": "integer", "minimum": 1, "maximum": 2147483647},
         "memoryMiB": {"type": "integer", "minimum": 6, "maximum": 2147483647},
         "notification": {"$ref": "#/$defs/identifier"},
+        "failureNotifications": {
+          "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}
+        },
         "lockResource": {"$ref": "#/$defs/identifier"}
       }
     },

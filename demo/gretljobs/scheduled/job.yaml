@@ -3,6 +3,8 @@ name: Zeitgesteuerte Verarbeitung
 description: Verarbeitet die konfigurierte Meldung im administrativ zugeordneten Laufzeitprofil.
 tags: [Automation]
 profile: gretl3
+authorization:
+  startGroups: [GA_Gretl_vlwaa]
 volumes: [shared]
 execution:
   memoryMiB: 768

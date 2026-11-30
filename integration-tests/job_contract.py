@@ -83,16 +83,19 @@ def admin_script(script):
     assert "GRETL_TEST_OK" in output.splitlines(), output
 
 
-def native_path(job, queued):
-    number = until(
-        lambda: get_json(f"queue/item/{queued['queueId']}/api/json").get("executable", {}).get("number"),
-        f"{job} did not leave the initial queue",
+def run_number(queued):
+    return until(
+        lambda: (get_json(f"queue/item/{queued['queueId']}/api/json").get("executable") or {}).get("number"),
+        f"Queue #{queued['queueId']} did not yield a run number",
     )
-    return f"job/{queued['item']}/{number}"
+
+
+def native_path(queued):
+    return f"job/{queued['item']}/{run_number(queued)}"
 
 
 def verify_artifact(job, queued, expected=None, *, user="demo-admin"):
-    run = native_path(job, queued)
+    run = native_path(queued)
     result = until(lambda: get_json(f"{run}/api/json", user=user).get("result"), f"{job} did not finish")
     console = request(f"{run}/consoleText", user=user).decode()
     assert result == "SUCCESS", console
@@ -257,7 +260,7 @@ def failed_processing_start():
     foreign = command("docker", "create", "--name", name, "--entrypoint", "/bin/true", image)
     try:
         since = docker_time()
-        run = native_path(job, submit(token))
+        run = native_path(submit(token))
         result = until(lambda: get_json(f"{run}/api/json").get("result"), "Conflicting database start did not finish")
         log = request(f"{run}/consoleText").decode()
         assert result == "FAILURE", log

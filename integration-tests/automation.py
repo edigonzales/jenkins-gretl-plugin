@@ -10,9 +10,9 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from job_contract import (admin_script, expect_http, fixture_branch, fixture_commit, form, git_fixture,
-                          processing_resources, signed_form_payload, start)
+                          processing_resources, run_number, signed_form_payload, start, submit)
 from parameters import start as start_with_parameters
-from run_details import details, native_result, run_number
+from run_details import details, native_result, reject_native_read
 from smoke import command, get_json, post, request, until
 
 MAIN = "main"
@@ -20,6 +20,8 @@ FEATURE = "feature/branch-only"
 SOURCE = "git://git-fixture/gretljobs.git"
 COMPOSE = ("docker", "compose")
 AUTOMATION = "demo-automation"
+ALW = "demo-alw"
+AGI = "demo-agi"
 REVIEWER = "demo-review"
 DOWNSTREAM = "downstream"
 MESSAGE = "Weitergabe aus Zürich (P8)"
@@ -462,6 +464,46 @@ def wait_timer(item, exclude=()):
     return until(next_timer, "No native Jenkins minute event for the permitted timer", timeout=150)
 
 
+def group_starts(job):
+    for user in (ALW, AGI):
+        queued = start(job, user=user)
+        finished = status(queued, run_number(queued), "SUCCESS")
+        assert finished["trigger"] == f"Manuell – {user}", finished["trigger"]
+    url = finished["url"]
+    artifact = url + f"artifact/{job}/build/result.txt.gz"
+    assert gzip.decompress(request(artifact, user=ALW)).startswith(b"message=")
+    assert b"Finished: SUCCESS" in request(url + "consoleText", user=ALW)
+    reject_native_read(artifact)
+    expect_http(404, "", lambda: post(f"job/{queued['item']}/build", user="demo-limited"))
+
+    stale = form(job, user=ALW)["token"]
+    with changes_on(MAIN, [f"sed -i 's/^  startGroups:.*/  startGroups: []/' {job}/job.yaml"]):
+        def access_revoked():
+            try:
+                request(artifact, user=ALW)
+            except HTTPError as error:
+                assert error.code in (403, 404), error.code
+                return True
+            return False
+
+        until(access_revoked, "The periodic task did not revoke native artifact access", timeout=100)
+        expect_http(404, "nicht verfügbar", lambda: submit(stale, user=ALW))
+        assert form(job, user=AGI)["definition"]["authorization"]["startGroups"] == []
+
+    def access_restored():
+        try:
+            return request(artifact, user=ALW)
+        except HTTPError as error:
+            assert error.code in (403, 404), error.code
+            return None
+
+    until(access_restored, "The periodic task did not restore native artifact access", timeout=100)
+    stale = form(job, user=ALW)["token"]
+    with changes_on(MAIN, [f"sed -i 's/^  startGroups:.*/  startGroups: []/' {job}/job.yaml"]):
+        expect_http(404, "nicht verfügbar", lambda: submit(stale, user=ALW))
+    print("ALW and AGI started the same Cron job manually. The start checks the current groups, and periodic sync revokes and restores native reads.")
+
+
 def timer_policy():
     suffix = uuid4().hex[:8]
     job = "timer_" + suffix
@@ -482,13 +524,17 @@ def timer_policy():
     eligible = native_item(job)
     denied = [native_item(job, branch=FEATURE), native_item(wrong_profile), native_item(wrong_volume),
               native_item(job, branch=dynamic_branch)]
+    feature_edits = scheduled_copy(revision, job) + [f"sed -i 's/^  startGroups:.*/  startGroups: []/' {job}/job.yaml"]
     with fixture_branch(dynamic_branch), changes_on(dynamic_branch, dynamic_edits), changes_on(
-            FEATURE, scheduled_copy(revision, job)), changes_on(
+            FEATURE, feature_edits), changes_on(
             MAIN, scheduled_copy(revision, job) + wrong_profile_edits + wrong_volume_edits) as first_revision:
         initial = form(job)
         assert initial["revision"] == first_revision
         assert initial["definition"]["schedule"]["cron"] == "* * * * *"
         assert form(job, branch=FEATURE)["definition"]["profile"] == "gretl3"
+        assert form(job, user=ALW, branch=dynamic_branch)["definition"]["authorization"]["startGroups"] == ["GA_Gretl_vlwaa"]
+        expect_http(404, "nicht verfügbar", lambda: form(job, user=ALW, branch=FEATURE))
+        expect_http(404, "nicht verfügbar", lambda: form(job, user="demo-limited"))
         assert form(wrong_profile)["definition"]["profile"] == "gretl2"
         expect_http(400, "volumes", lambda: form(wrong_volume))
         dynamic_form = form(job, branch=dynamic_branch)
@@ -527,10 +573,21 @@ def timer_policy():
             newer_run = status({"item": eligible}, second["number"], "SUCCESS")
             assert newer_run["revision"] == newer and newer_run["name"] == "Zeitplan nach Git-Wechsel"
             assert all(not launches(item) for item in denied), [(item, launches(item)) for item in denied]
+            group_starts(job)
+            context = form(job, user=ALW, branch=dynamic_branch)
+            dynamic = submit(context["token"], user=ALW)
+            dynamic_run = status(dynamic, run_number(dynamic), "SUCCESS")
+            retained_artifact = dynamic_run["url"] + f"artifact/{job}/build/result.txt.gz"
+            with changes_on(dynamic_branch, [f"rm {job}/job.yaml"]):
+                expect_http(404, "nicht verfügbar", lambda: submit(context["token"], user=ALW))
+                assert request(retained_artifact, user=ALW)
         finally:
             if newer:
                 git_fixture("update-ref", "refs/heads/main", first_revision, newer)
+    expect_http(404, "Branch", lambda: form(job, user=ALW, branch=dynamic_branch))
+    assert request(retained_artifact, user=ALW)
     print("Two genuine timer events show queue-time Git binding and branch, profile and resource schedule rules")
+    print("Deleting the branch or job preserved the original group's native artifact access.")
 
 
 def main():

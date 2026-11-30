@@ -30,11 +30,12 @@ execution:
   cpus: 2
   memoryMiB: 1024
   notification: demo
+  failureNotifications: [alw-fachkontakt]
 ```
 
 - `processingDatabase: true` fordert eine eigene temporäre PostGIS-Instanz für den Lauf an. Ohne Angabe gilt `false`. Die Pipeline startet die Instanz vor dem ersten GRETL-Task. Der Job greift über die Gradle-Properties `dbUriProcessing`, `dbUserProcessing` und `dbPwdProcessing` darauf zu und legt die benötigten Schemas und Daten selbst an.
 - `volumes` enthält eindeutige Aliase der administrativ freigegebenen Volumes. Der Container sieht sie unter `/gretl-volumes/<alias>`. Jenkins prüft die Branch-Freigabe jedes Alias vor dem Einreihen.
-- In `execution` überschreiben `cpus` und `memoryMiB` die Jenkins- und Profildefaults innerhalb der zentralen Obergrenzen. `notification` wählt einen freigegebenen Empfänger-Alias. `lockResource` kann eine freigegebene native Sperre für ein externes Schreibziel anfordern. Verbindliche administrative Sperren und Sperren von Schreibvolumes bleiben wirksam.
+- In `execution` überschreiben `cpus` und `memoryMiB` die Jenkins- und Profildefaults innerhalb der zentralen Obergrenzen. `notification` wählt einen Alias für Abschlussmeldungen. `failureNotifications` ergänzt die zentralen Fehlerempfänger um freigegebene Aliase. `lockResource` kann eine freigegebene native Sperre für ein externes Schreibziel anfordern. Verbindliche administrative Sperren und Sperren von Schreibvolumes bleiben wirksam.
 
 Der [Betriebsvertrag](../docs/OPERATIONS.md#ressourcen-und-lebensdauer) zeigt die dazu passende Jenkins-Konfiguration.
 
@@ -65,6 +66,8 @@ Während der Freigabe bleibt die PostGIS-Instanz des Laufs bestehen. Ein SQL-Feh
 ## Automatische Starts
 
 ```yaml
+authorization:
+  startGroups: [GA_Gretl_vlwaa]
 schedule:
   cron: 'H 3 * * *'
   parameters:
@@ -75,5 +78,7 @@ onSuccess:
       message: {from: sourceValue}
       count: {value: 2}
 ```
+
+`authorization.startGroups` erlaubt Mitgliedern der angegebenen Jenkins-Gruppen, dieses Item auf dem jeweiligen Branch zu lesen und manuell zu starten. Sie benötigen zusätzlich `Overall/Read`. Bei leerer oder fehlender Liste gelten die bestehenden Jenkins-Rechte. Ein Zeitplan kann daneben aktiv sein.
 
 `schedule` verwendet Jenkins-Cron samt `H`. Der Zeitplan startet nur bei administrativer Freigabe von Branch und Profil. `parameters` enthält Werte für Eingabe-IDs. `onSuccess` nennt den repositoryrelativen Zielpfad und übergibt entweder eine benannte Eingabe des Vorgängers mit `from` oder einen konstanten Wert mit `value`. Die IDs gehören zum Zielschema. Dessen Defaults und Pflichtwerte gelten auch für automatische Starts. Verwende für automatisch gestartete Jobs fachlich geeignete skalare Werte. Secrets und Uploads verbleiben im jeweiligen Startkontext. [Betrieb und Automation](../docs/OPERATIONS.md)

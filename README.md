@@ -12,10 +12,10 @@ Das Plugin bringt GRETL-Jobs, Startformulare, Freigaben und Ergebnisse in Jenkin
 Voraussetzung ist Docker Engine mit Compose und Unterstützung für Docker-Volume-Unterpfade. Geprüft ist Engine 29. Der Build benötigt Zugriff auf die Jenkins-, Maven- und Container-Registries. Der Demo-Build unterstützt Linux-Container auf amd64 und arm64. Der erste Start baut das HPI und initialisiert Jenkins und das lokale Job-Git automatisch.
 
 ```sh
-docker compose up --build
+docker compose up --build -d
 ```
 
-Die [GRETL-Demo in Jenkins](http://localhost:18080/jenkins/gretl/) ist nach dem Start erreichbar. Die synthetischen Benutzer `demo-admin`, `demo-starter`, `demo-review`, `demo-reader` und `demo-limited` verwenden ihren Namen als Passwort. Port und Test-URL lassen sich mit `GRETL_DEMO_PORT` und `GRETL_TEST_URL` gemeinsam umstellen.
+Die [GRETL-Demo in Jenkins](http://localhost:18080/jenkins/gretl/) ist nach dem Start erreichbar. Der lokale Mock Security Realm verwendet synthetische Konten mit ihrem Namen als Passwort. `demo-alw` erhält über `GA_Gretl_vlwaa` Zugriff auf den geplanten Demo-Job. `demo-agi` darf über die zentrale Testgruppe alle Demo-Jobs starten. `demo-limited` hat nur Zugriff auf Jenkins. Die bisherigen Konten `demo-admin`, `demo-starter`, `demo-review` und `demo-reader` behalten ihre Rechte. Port und Test-URL lassen sich mit `GRETL_DEMO_PORT` und `GRETL_TEST_URL` gemeinsam umstellen. [Lokale Benutzer und Gruppen](docker/jenkins.yaml)
 
 Der Controller hat keine Build-Executors. Die Agents verbinden sich automatisch, verwenden den lokalen Docker-Socket und teilen mit GRETL jeweils nur den Unterpfad des laufbezogenen Workspace. Der Socket berechtigt den Agent zur Verwaltung des lokalen Docker-Daemons. Verwende die Demo-Agents ausschliesslich für die lokale synthetische Umgebung. GRETL und der Controller erhalten keinen Socket.
 

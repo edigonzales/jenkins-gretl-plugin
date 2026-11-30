@@ -10,6 +10,7 @@ def gretl = currentBuild.rawBuild.getAction(GretlBuild)
 currentBuild.displayName = "#${currentBuild.number} · ${gretl.jobName}"
 def processing = gretl.processingDatabaseImage == null ? null : [run: gretl.formId, engine: null, container: null]
 def outcome = 'FAILURE'
+boolean timedOut = false
 boolean completed = false
 try {
     try {
@@ -53,13 +54,15 @@ try {
     outcome = currentBuild.currentResult
 } catch (FlowInterruptedException interrupted) {
     outcome = interrupted.result.toString()
+    timedOut = interrupted.causes.any { it instanceof ExceededTimeout }
     throw interrupted
 } finally {
-    if (gretl.notificationTo != null) {
+    def recipients = gretl.notificationRecipients(outcome, timedOut)
+    if (recipients) {
         try {
             timeout(time: 30, unit: 'SECONDS') {
-                mail(to: gretl.notificationTo, subject: "GRETL · ${outcome}",
-                    body: "${gretl.jobName}\n${env.BUILD_URL ?: ''}")
+                mail(to: recipients, subject: "GRETL · ${outcome}",
+                    body: "${gretl.jobName}\nBranch: ${gretl.branch}\nErgebnis: ${outcome}\n${env.BUILD_URL ?: ''}")
             }
         } catch (Exception failure) {
             if (failure instanceof FlowInterruptedException && failure.isActualInterruption()) {

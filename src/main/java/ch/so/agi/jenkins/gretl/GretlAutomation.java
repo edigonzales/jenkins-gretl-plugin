@@ -141,7 +141,7 @@ public final class GretlAutomation {
         requireBuild(candidate);
         checkAcyclic(snapshot, job, definition);
         var inputs = bind(job, definition, values);
-        WorkflowJob item = GretlCatalog.provision(candidate.getName());
+        WorkflowJob item = snapshot.provision(job, definition, GretlConfiguration.get());
         requireBuild(item);
         var build = new GretlBuild(snapshot.source(), snapshot.branch(), snapshot.revision(), job, definition,
                 execution, GretlFlow.pluginVersion(), startId, inputs);

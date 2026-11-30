@@ -3,21 +3,16 @@ jenkins:
   mode: EXCLUSIVE
   systemMessage: "Lokale GRETL-Demo"
   securityRealm:
-    local:
-      allowsSignup: false
-      users:
-        - id: demo-admin
-          password: demo-admin
-        - id: demo-starter
-          password: demo-starter
-        - id: demo-review
-          password: demo-review
-        - id: demo-reader
-          password: demo-reader
-        - id: demo-limited
-          password: demo-limited
-        - id: demo-automation
-          password: demo-automation
+    mockSecurityRealm:
+      data: |
+        demo-admin
+        demo-starter
+        demo-review
+        demo-reader
+        demo-limited
+        demo-automation
+        demo-alw GA_Gretl_vlwaa
+        demo-agi demo-gretl-agi
   authorizationStrategy:
     projectMatrix:
       entries:
@@ -46,6 +41,16 @@ jenkins:
             name: demo-limited
             permissions:
               - Overall/Read
+        - user:
+            name: demo-alw
+            permissions:
+              - Overall/Read
+        - group:
+            name: demo-gretl-agi
+            permissions:
+              - Overall/Read
+              - Job/Read
+              - Job/Build
         - user:
             name: demo-automation
             permissions:
@@ -137,10 +142,18 @@ unclassified:
       - alias: reference
         name: ${GRETL_DEMO_SHARED_VOLUME}
         branches: ['*']
+    failureNotifications: [agi-betrieb]
     notifications:
       - alias: demo
         to: demo@example.invalid
         branches: [main, feature/branch-only]
+      - alias: agi-betrieb
+        to: gretl-betrieb@example.invalid
+        branches: ['*']
+      - alias: alw-fachkontakt
+        to: alw-gretl@example.invalid
+        branches: [main]
+        includeTimeouts: true
     locks:
       - name: demo-external-target
         branches: [main, feature/branch-only]
