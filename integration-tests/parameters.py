@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 from uuid import uuid4
 
-from job_contract import expect_http, form
+from job_contract import expect_http, form, native_path
 from smoke import command, get_json, post, request, until
 
 
@@ -33,11 +33,7 @@ def upload(token, name, content, mime="application/octet-stream", values=None):
 
 
 def result(job, queued):
-    number = until(
-        lambda: get_json(f"queue/item/{queued['queueId']}/api/json").get("executable", {}).get("number"),
-        "Missing native run",
-    )
-    run = f"job/{queued['item']}/{number}"
+    run = native_path(queued)
     status = until(lambda: get_json(f"{run}/api/json").get("result"), "Run did not finish")
     assert status == "SUCCESS", request(f"{run}/consoleText").decode()
     data = request(f"{run}/artifact/{job}/build/result.txt.gz")

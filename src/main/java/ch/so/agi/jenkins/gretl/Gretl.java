@@ -109,12 +109,15 @@ public final class Gretl implements RootAction {
             if (snapshot == null) {
                 return branchUnavailable();
             }
-            var candidate = snapshot.candidate(job);
-            if (!candidate.hasPermission(Item.READ) || !snapshot.exists(job)) {
+            if (!snapshot.exists(job)) {
                 return jobUnavailable();
             }
-            candidate.checkPermission(Item.BUILD);
-            var definition = snapshot.definition(job);
+            var access = snapshot.access(job, snapshot.candidate(job), config);
+            if (!access.acl().hasPermission(Item.READ)) {
+                return jobUnavailable();
+            }
+            access.acl().checkPermission(Item.BUILD);
+            var definition = access.checkedDefinition();
             snapshot.execution(job, definition, config);
             String token = new Form(
                     snapshot.source().getRemote(), snapshot.branch(), job, snapshot.revision(),
@@ -170,61 +173,85 @@ public final class Gretl implements RootAction {
         if (!form.source().equals(config.getSourceUrl()) || !config.allowsBranch(form.branch())) {
             return branchUnavailable();
         }
-        GretlCatalog.Snapshot snapshot;
+        GretlCatalog.BranchHeads heads;
+        GretlCatalog.Snapshot head;
         try {
-            snapshot = GretlCatalog.open(config, form.branch(), form.revision());
+            heads = GretlCatalog.branchHeads(config);
+            head = heads.open(form.branch(), null);
         } catch (IOException | GitException e) {
             return revisionUnavailable();
         }
-        try (snapshot) {
-            if (snapshot == null || !form.source().equals(snapshot.source().getRemote())) {
+        try (head) {
+            if (head == null || !form.source().equals(head.source().getRemote())) {
                 return branchUnavailable();
             }
-            var candidate = snapshot.candidate(form.job());
-            if (!candidate.hasPermission(Item.READ)) {
+            if (!head.exists(form.job())) {
                 return jobUnavailable();
             }
-            candidate.checkPermission(Item.BUILD);
-            JsonNode definition;
+            var access = head.access(form.job(), head.candidate(form.job()), config);
+            if (!access.acl().hasPermission(Item.READ)) {
+                return jobUnavailable();
+            }
+            access.acl().checkPermission(Item.BUILD);
+            if (form.revision().equals(head.revision())) {
+                return enqueue(submission, form, config, head, head, access.checkedDefinition(), access.definition());
+            }
+            GretlCatalog.Snapshot snapshot;
             try {
-                if (!snapshot.exists(form.job())) {
-                    return revisionUnavailable();
-                }
-                definition = snapshot.definition(form.job());
+                snapshot = heads.open(form.branch(), form.revision());
             } catch (IOException e) {
                 return revisionUnavailable();
             }
-            var execution = snapshot.execution(form.job(), definition, config);
-            GretlAutomation.checkAcyclic(snapshot, form.job(), definition);
-            var inputs = JobInputs.bind(form.job(), definition, submission);
-            boolean retained = false;
-            try {
-                var nativeJob = GretlCatalog.provision(candidate.getName());
+            try (snapshot) {
+                JsonNode definition;
+                try {
+                    if (snapshot == null || !snapshot.exists(form.job())) {
+                        return revisionUnavailable();
+                    }
+                    definition = snapshot.definition(form.job());
+                } catch (IOException e) {
+                    return revisionUnavailable();
+                }
+                return enqueue(submission, form, config, head, snapshot, definition, access.definition());
+            }
+        } catch (GitException e) {
+            return revisionUnavailable();
+        }
+    }
+
+    private static HttpResponse enqueue(GretlSubmission submission, Form form, GretlConfiguration config,
+            GretlCatalog.Snapshot head, GretlCatalog.Snapshot snapshot, JsonNode definition, JsonNode headDefinition)
+            throws IOException, InterruptedException {
+        var execution = snapshot.execution(form.job(), definition, config);
+        GretlAutomation.checkAcyclic(snapshot, form.job(), definition);
+        var inputs = JobInputs.bind(form.job(), definition, submission);
+        boolean retained = false;
+        try {
+            var nativeJob = head.provision(form.job(), headDefinition, config);
+            var build = new GretlBuild(
+                    snapshot.source(), form.branch(), form.revision(), form.job(), definition, execution,
+                    GretlFlow.pluginVersion(), form.id(), inputs);
+            synchronized (nativeJob) {
                 if (!nativeJob.hasPermission(Item.READ)) {
                     return jobUnavailable();
                 }
                 nativeJob.checkPermission(Item.BUILD);
-                var build = new GretlBuild(
-                        snapshot.source(), form.branch(), form.revision(), form.job(), definition, execution,
-                        GretlFlow.pluginVersion(), form.id(), inputs);
-                synchronized (nativeJob) {
-                    var queue = Jenkins.get().getQueue();
-                    long previous = GretlBuild.findQueueId(nativeJob, form.id(), (form.expires() - 1800) * 1000L);
-                    if (previous != -1) {
-                        return accepted(previous, nativeJob, form.revision());
-                    }
-                    var queued = queue.schedule2(nativeJob, 0, List.of(build, new CauseAction(new Cause.UserIdCause())));
-                    var item = queued.getItem();
-                    if (item == null) {
-                        return HttpResponses.errorWithoutStack(409, "Jenkins hat den Start abgelehnt.");
-                    }
-                    retained = queued.isCreated();
-                    return accepted(item.getId(), nativeJob, form.revision());
+                var queue = Jenkins.get().getQueue();
+                long previous = GretlBuild.findQueueId(nativeJob, form.id(), (form.expires() - 1800) * 1000L);
+                if (previous != -1) {
+                    return accepted(previous, nativeJob, form.revision());
                 }
-            } finally {
-                if (!retained) {
-                    GretlUploads.remove(inputs.uploadId());
+                var queued = queue.schedule2(nativeJob, 0, List.of(build, new CauseAction(new Cause.UserIdCause())));
+                var item = queued.getItem();
+                if (item == null) {
+                    return HttpResponses.errorWithoutStack(409, "Jenkins hat den Start abgelehnt.");
                 }
+                retained = queued.isCreated();
+                return accepted(item.getId(), nativeJob, form.revision());
+            }
+        } finally {
+            if (!retained) {
+                GretlUploads.remove(inputs.uploadId());
             }
         }
     }

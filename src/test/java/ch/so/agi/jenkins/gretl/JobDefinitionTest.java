@@ -70,6 +70,22 @@ class JobDefinitionTest {
     }
 
     @Test
+    void validatesStartGroupsAndFailureAliasesAlongsideSchedules() throws IOException {
+        var job = read(VALID + """
+                authorization: {startGroups: [GA_Gretl_vlwaa]}
+                execution: {failureNotifications: [alw-fachkontakt]}
+                schedule: {cron: 'H 3 * * *'}
+                """);
+        assertEquals("GA_Gretl_vlwaa", job.at("/authorization/startGroups/0").asText());
+        assertEquals("alw-fachkontakt", job.at("/execution/failureNotifications/0").asText());
+        assertEquals("H 3 * * *", job.at("/schedule/cron").asText());
+        assertEquals(0, read(VALID + "authorization: {startGroups: []}\n").at("/authorization/startGroups").size());
+        reject(VALID + "authorization: {permissions: {GA_Gretl_vlwaa: read}}\n", "permissions");
+        reject(VALID + "authorization: {startGroups: [GA_Gretl_vlwaa, GA_Gretl_vlwaa]}\n", "startGroups");
+        reject(VALID + "execution: {failureNotifications: [mail@example.invalid]}\n", "failureNotifications");
+    }
+
+    @Test
     void rejectsExplicitTagsAndAliasReferences() {
         reject(VALID.replace("name: Test", "name: !unknown Test"), "name");
         reject(VALID.replace("name: Test", "name: *title"), "name");

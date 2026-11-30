@@ -10,7 +10,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from job_contract import expect_http, fixture_commit, form, git_fixture, start
+from job_contract import expect_http, fixture_commit, form, git_fixture, run_number, start
 from parameters import start as start_with_parameters
 from smoke import BASE, command, get_json, post, request, until
 
@@ -23,13 +23,6 @@ LIMITED = "demo-limited"
 def details(queued, number, user=READER):
     query = urlencode({"item": queued["item"], "number": number})
     return get_json("gretl/run?" + query, user=user)["data"]
-
-
-def run_number(queued):
-    return until(
-        lambda: get_json(f"queue/item/{queued['queueId']}/api/json").get("executable", {}).get("number"),
-        "The job did not leave the initial queue",
-    )
 
 
 def native_result(path):

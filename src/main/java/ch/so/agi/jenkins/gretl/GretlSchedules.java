@@ -35,19 +35,41 @@ public final class GretlSchedules extends AsyncPeriodicWork {
         if (Jenkins.get().getInitLevel() != InitMilestone.COMPLETED) {
             return;
         }
+        Calendar slot = Calendar.getInstance();
         var config = GretlConfiguration.get();
-        var scheduleBranches = config.getScheduleBranches();
-        if (config.getSourceUrl() == null || config.getAutomationUser() == null
-                || scheduleBranches.isEmpty() || config.getScheduleProfiles().isEmpty()) {
+        if (config.getSourceUrl() == null) {
             return;
         }
-        Calendar slot = Calendar.getInstance();
+        try {
+            schedule(config, slot, listener);
+        } finally {
+            try {
+                GretlCatalog.reconcileStartGroups(config, listener);
+            } catch (IOException | GitException unavailable) {
+                listener.error("Die GRETL-Startgruppen konnten nicht mit der Git-Quelle abgeglichen werden.");
+            }
+        }
+    }
+
+    private static void schedule(GretlConfiguration config, Calendar slot, TaskListener listener)
+            throws IOException, InterruptedException {
+        var scheduleBranches = config.getScheduleBranches();
+        if (config.getAutomationUser() == null || scheduleBranches.isEmpty() || config.getScheduleProfiles().isEmpty()) {
+            return;
+        }
         try (var ignored = ACL.as2(GretlAutomation.authentication(config))) {
+            GretlCatalog.BranchHeads heads;
+            try {
+                heads = GretlCatalog.branchHeads(config);
+            } catch (IOException | GitException unavailable) {
+                listener.error("Die Git-Quelle für die GRETL-Zeitpläne konnte nicht gelesen werden.");
+                return;
+            }
             for (String branch : scheduleBranches) {
                 if (!config.allowsBranch(branch)) {
                     continue;
                 }
-                try (var snapshot = GretlCatalog.open(config, branch, null)) {
+                try (var snapshot = heads.open(branch, null)) {
                     if (snapshot != null) {
                         for (String job : snapshot.paths()) {
                             schedule(snapshot, job, config, slot, listener);

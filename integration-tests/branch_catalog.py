@@ -6,8 +6,9 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from automation import native_item
-from job_contract import ROOT, admin_script, expect_http, fixture_branch, fixture_commit, form, git_fixture, submit, verify_artifact
-from run_details import details, run_number
+from job_contract import (ROOT, admin_script, expect_http, fixture_branch, fixture_commit, form, git_fixture,
+                          run_number, submit, verify_artifact)
+from run_details import details
 from smoke import command, get_json, post, until
 
 BRANCH = "feature/branch-only"

@@ -36,6 +36,7 @@ public final class GretlConfiguration extends GlobalConfiguration {
     private ProcessingDatabase processingDatabase;
     private List<Volume> volumes;
     private List<Notification> notifications;
+    private List<String> failureNotifications;
     private List<WriteLock> locks;
 
     public GretlConfiguration() {
@@ -288,6 +289,18 @@ public final class GretlConfiguration extends GlobalConfiguration {
         save();
     }
 
+    public List<String> getFailureNotifications() {
+        return failureNotifications == null ? List.of() : List.copyOf(failureNotifications);
+    }
+
+    @DataBoundSetter
+    public void setFailureNotifications(List<String> aliases) {
+        requireUnique(aliases, "failureNotifications");
+        this.failureNotifications = new ArrayList<>(aliases.stream()
+                .map(alias -> identifier(alias, "failureNotifications")).toList());
+        save();
+    }
+
     public List<WriteLock> getLocks() {
         return locks == null ? List.of() : List.copyOf(locks);
     }
@@ -487,6 +500,7 @@ public final class GretlConfiguration extends GlobalConfiguration {
         private final String alias;
         private final String to;
         private final List<String> branches;
+        private boolean includeTimeouts;
 
         @DataBoundConstructor
         public Notification(String alias, String to, List<String> branches) {
@@ -505,6 +519,15 @@ public final class GretlConfiguration extends GlobalConfiguration {
 
         public String getTo() {
             return to;
+        }
+
+        public boolean isIncludeTimeouts() {
+            return includeTimeouts;
+        }
+
+        @DataBoundSetter
+        public void setIncludeTimeouts(boolean includeTimeouts) {
+            this.includeTimeouts = includeTimeouts;
         }
 
         public List<String> getBranches() {

@@ -1,16 +1,19 @@
 package ch.so.agi.jenkins.gretl;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import hudson.BulkChange;
 import hudson.model.Item;
 import hudson.model.TaskListener;
-import hudson.tasks.LogRotator;
+import hudson.plugins.git.GitException;
 import hudson.plugins.git.extensions.impl.CloneOption;
 import hudson.security.ACL;
+import hudson.tasks.LogRotator;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +37,7 @@ import org.jenkinsci.plugins.workflow.job.properties.DisableConcurrentBuildsJobP
 
 final class GretlCatalog {
     private static final Base32 ITEM_ID = new Base32();
+    private static final String ITEM_PREFIX = "gretl-";
     private static final Pattern JOB_PATH = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]*(?:/[A-Za-z0-9][A-Za-z0-9_-]*)*");
 
     private GretlCatalog() {}
@@ -123,8 +127,40 @@ final class GretlCatalog {
             }
         }
 
+        private List<String> readStartGroups(String path) throws IOException, InterruptedException {
+            try {
+                return startGroups(definition(path));
+            } catch (IllegalArgumentException invalid) {
+                return List.of();
+            }
+        }
+
         WorkflowJob candidate(String path) throws IOException {
             return GretlCatalog.candidate(itemName(source.getRemote(), branch, path));
+        }
+
+        JobAccess access(String path, WorkflowJob candidate, GretlConfiguration config)
+                throws IOException, InterruptedException {
+            JsonNode definition = null;
+            IllegalArgumentException invalid = null;
+            try {
+                definition = definition(path);
+            } catch (IllegalArgumentException e) {
+                invalid = e;
+            }
+            var groups = startGroups(definition);
+            if (candidate.getDefinition() instanceof GretlFlow) {
+                refreshStartGroups(candidate, config, branch, path, groups);
+                return new JobAccess(candidate.getACL(), definition, invalid);
+            }
+            return new JobAccess(GretlStartGroups.addGroups(candidate.getACL(), groups), definition, invalid);
+        }
+
+        WorkflowJob provision(String path, JsonNode definition, GretlConfiguration config)
+                throws IOException, InterruptedException {
+            var item = GretlCatalog.provision(itemName(source.getRemote(), branch, path));
+            refreshStartGroups(item, config, branch, path, startGroups(definition));
+            return item;
         }
 
         GretlExecution execution(String path, JsonNode definition, GretlConfiguration config) {
@@ -177,13 +213,14 @@ final class GretlCatalog {
                 return occupyingItem == null || !occupyingItem.hasPermission(Item.READ) ? null : Map.of(
                         "path", path, "error", "Der interne Jenkins-Itemname ist bereits belegt.");
             }
-            if (!candidate.hasPermission(Item.READ)) {
-                return null;
-            }
             try {
-                var definition = definition(path);
+                var access = access(path, candidate, config);
+                if (!access.acl().hasPermission(Item.READ)) {
+                    return null;
+                }
+                var definition = access.checkedDefinition();
                 execution(path, definition, config);
-                WorkflowJob nativeJob = provision(candidate.getName());
+                WorkflowJob nativeJob = provision(path, definition, config);
                 if (!nativeJob.hasPermission(Item.READ)) {
                     return null;
                 }
@@ -196,15 +233,109 @@ final class GretlCatalog {
             } catch (IllegalArgumentException invalid) {
                 return Map.of("path", path, "error", invalid.getMessage());
             } catch (IOException unavailable) {
-                return Map.of("path", path, "error", "Dieser GRETL-Job ist momentan nicht verfügbar.");
+                return !candidate.hasPermission(Item.READ) ? null
+                        : Map.of("path", path, "error", "Dieser GRETL-Job ist momentan nicht verfügbar.");
             }
         }
 
     }
 
+    record JobAccess(ACL acl, JsonNode definition, IllegalArgumentException invalid) {
+        JsonNode checkedDefinition() {
+            if (invalid != null) {
+                throw invalid;
+            }
+            return definition;
+        }
+    }
+
+    private static List<String> startGroups(JsonNode definition) {
+        var groups = new ArrayList<String>();
+        if (definition != null) {
+            definition.path("authorization").path("startGroups").forEach(group -> groups.add(group.asText()));
+        }
+        return groups;
+    }
+
+    private static List<String> configuredGroups(WorkflowJob item) {
+        var property = item.getProperty(GretlStartGroups.class);
+        return property == null ? List.of() : property.groups;
+    }
+
+    private static void refreshStartGroups(WorkflowJob item, GretlConfiguration config, String branch, String path,
+            List<String> observed) throws IOException, InterruptedException {
+        synchronized (item) {
+            if (configuredGroups(item).equals(observed)) {
+                return;
+            }
+            // A catalog or follow-up may hold an older snapshot. Confirm a changed ACL at the current branch head.
+            try (var head = open(config, branch, null)) {
+                if (head == null || !head.exists(path) || !item.getName().equals(itemName(head.source().getRemote(), branch, path))) {
+                    return;
+                }
+                var groups = head.readStartGroups(path);
+                if (configuredGroups(item).equals(groups)) {
+                    return;
+                }
+                var previous = item.getProperty(GretlStartGroups.class);
+                try (var write = new BulkChange(item)) {
+                    item.removeProperty(GretlStartGroups.class);
+                    if (!groups.isEmpty()) {
+                        item.addProperty(new GretlStartGroups(groups));
+                    }
+                    write.commit();
+                } catch (IOException failure) {
+                    try (var rollback = new BulkChange(item)) {
+                        item.removeProperty(GretlStartGroups.class);
+                        if (previous != null) {
+                            item.addProperty(previous);
+                        }
+                    }
+                    throw failure;
+                }
+            }
+        }
+    }
+
+    static void reconcileStartGroups(GretlConfiguration config, TaskListener listener)
+            throws IOException, InterruptedException {
+        var branches = new LinkedHashMap<String, Map<String, WorkflowJob>>();
+        for (var item : Jenkins.get().getItems(WorkflowJob.class)) {
+            var name = item.getName();
+            if (!(item.getDefinition() instanceof GretlFlow) || !name.startsWith(ITEM_PREFIX)) {
+                continue;
+            }
+            // The existing item name already encodes its identity, including for items created before startGroups.
+            var identity = new String(ITEM_ID.decode(name.substring(ITEM_PREFIX.length())), StandardCharsets.UTF_8)
+                    .split("\\x00", -1);
+            if (identity.length == 3 && config.getSourceUrl().equals(identity[0]) && config.allowsBranch(identity[1])
+                    && validJobPath(identity[2]) && name.equals(itemName(identity[0], identity[1], identity[2]))) {
+                branches.computeIfAbsent(identity[1], ignored -> new LinkedHashMap<>()).put(identity[2], item);
+            }
+        }
+        if (branches.isEmpty()) {
+            return;
+        }
+        var heads = branchHeads(config);
+        for (var branch : branches.entrySet()) {
+            try (var head = heads.open(branch.getKey(), null)) {
+                if (head != null) {
+                    for (var job : branch.getValue().entrySet()) {
+                        if (head.exists(job.getKey())) {
+                            refreshStartGroups(job.getValue(), config, branch.getKey(), job.getKey(),
+                                    head.readStartGroups(job.getKey()));
+                        }
+                    }
+                }
+            } catch (IOException | GitException unavailable) {
+                listener.error("Die GRETL-Startgruppen für den Branch %s konnten nicht abgeglichen werden.", branch.getKey());
+            }
+        }
+    }
+
     static String itemName(String source, String branch, String path) {
         String identity = source + '\0' + branch + '\0' + path;
-        return "gretl-" + ITEM_ID.encodeAsString(identity.getBytes(StandardCharsets.UTF_8))
+        return ITEM_PREFIX + ITEM_ID.encodeAsString(identity.getBytes(StandardCharsets.UTF_8))
                 .replace("=", "")
                 .toLowerCase(Locale.ROOT);
 

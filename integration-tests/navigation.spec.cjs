@@ -175,6 +175,17 @@ test("Rechte, schmale Ansicht, Textvergrösserung und CSS-Grenze", async ({page}
   expect(await page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--dw-action-bg"))).toBe("");
 });
 
+test("Fachgruppe sieht den geplanten Job und öffnet sein Startformular", async ({page}) => {
+  await signIn(page, "demo-alw");
+  await page.goto(app.href, {waitUntil: "domcontentloaded"});
+  const scheduled = page.getByRole("article").filter({hasText: "Zeitgesteuerte Verarbeitung"});
+  await expect(scheduled).toBeVisible();
+  await expect(page.getByText("Textdatei mit GRETL 3 komprimieren")).toHaveCount(0);
+  await scheduled.getByRole("link", {name: "Job starten"}).click();
+  await expect(page.getByRole("button", {name: "Job starten"})).toBeVisible();
+  await expect(page.getByText("Zeitgesteuerte Verarbeitung", {exact: true})).toBeVisible();
+});
+
 test("Aktualisieren erkennt neue Branches und hält die Auswahl nach einer Löschung bedienbar", async ({page}) => {
   const branch = "adhoc/" + randomUUID().slice(0, 8);
   const ref = "refs/heads/" + branch;

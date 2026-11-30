@@ -22,13 +22,17 @@ Für alle folgenden Aktionen braucht das Konto `Overall/Read` in Jenkins und `Jo
 | Freigeben oder erneut prüfen | Jenkins erlaubt den Entscheid den in `review.submitters` eingetragenen Benutzern und Gruppen sowie Jenkins-Administratoren. Eine erneute Prüfung muss im Job deklariert sein. |
 | Wartenden Prüfschritt abbrechen | Freigabeberechtigung oder `Job/Cancel` am Item. |
 
+Gib der AGI-Gruppe zentral `Overall/Read`, `Job/Read` und `Job/Build` für die GRETL-Items. Fachgruppen erhalten `Overall/Read` in Jenkins und über `authorization.startGroups` in der Jobdatei Zugriff auf das betreffende Item und seine Läufe. Eine leere oder fehlende Liste lässt die zentralen und pro Item vergebenen Rechte gelten. Dieselbe Jobdefinition kann zusätzlich einen Zeitplan enthalten. Regle über die Git-Freigaben, wer Gruppenlisten ändern darf. [Beispieljob mit Gruppe und Zeitplan](../demo/gretljobs/scheduled/job.yaml)
+
+Der produktive Jenkins bezieht die Gruppen aus dem AIO-LDAP. Die an Loopback gebundene Compose-Demo verwendet stattdessen synthetische Benutzer und Gruppenzuordnungen aus `jenkins.securityRealm.mockSecurityRealm.data`. Verwende dort dieselben Gruppennamen wie in den Jobdateien. Das Mock-Plugin gehört zum Demo-Controller. [Jenkins Mock Security Realm](https://plugins.jenkins.io/mock-security-realm/) · [Lokale Konfiguration](../docker/jenkins.yaml)
+
 ## Jenkins konfigurieren
 
 Setze `unclassified.gretl.branches: ['*']`, um alle aktuell von der konfigurierten Git-Quelle gemeldeten Branches im Katalog anzubieten. Eine konkrete Liste beschränkt die Auswahl auf diese Namen. «Aktualisieren» übernimmt neu angelegte und gelöschte Branches. Der Katalog bevorzugt im automatischen Modus `main`, falls vorhanden.
 
 Setze `branches: ['*']` bei Testprofilen mit für alle Branches freigegebenen Agent-Umgebungen. Produktive Profile erhalten konkrete Branchnamen. Eine Branchliste enthält entweder `'*'` allein oder konkrete Namen. Ein Start erfordert die Freigabe der Quelle, des Profils und jeder angeforderten Ressource sowie die nativen Jenkins-Rechte.
 
-Eine Branch-Löschung entfernt den Eintrag aus der Auswahl. Native Queue-Einträge, offene Freigaben und die Historie bleiben erhalten. Ein noch anstehender Checkout benötigt weiterhin Zugriff auf die festgelegte Revision in Git.
+Eine Branch-Löschung entfernt den Eintrag aus der Auswahl. Native Queue-Einträge, offene Freigaben und die Historie bleiben mit ihren bisherigen Item-Leserechten erhalten. Ein noch anstehender Checkout benötigt weiterhin Zugriff auf die festgelegte Revision in Git.
 
 ## Automatische Starts konfigurieren
 
@@ -99,7 +103,27 @@ Stelle Volumes vorab auf dem Docker-Daemon bereit. Ein Job fordert die benötigt
 
 Jenkins serialisiert Läufe desselben Items und verwaltet Workspace-Leases und Aufbewahrung. Der Aufräumschritt entfernt den Checkout des Laufs. Administrativ benannte Volumes bleiben erhalten. `retainedBuilds` setzt beim Anlegen eines Items oder bei fehlender Item-Regel die native Standardaufbewahrung. Die Demo verwendet 50 Läufe und behält die von Jenkins geschützten Referenzläufe.
 
-`notification` in den zentralen Defaults, den Profildefaults oder `job.yaml.execution` wählt einen unter `notifications` für den Branch freigegebenen Empfänger-Alias. Der spezifischste Wert gilt. Jenkins bestimmt die SMTP-Verbindung und verwendet den nativen Mail-Schritt für Abschlussmeldungen. Die lokale Demo liefert ausschliesslich an den synthetischen Mailpit-Briefkasten unter [localhost:18025](http://localhost:18025/). `GRETL_DEMO_MAIL_PORT` ändert den lokalen HTTP-Port zum Testbriefkasten. Der Mail-Schritt erhält eine eigene Frist von 30 Sekunden. Fehlgeschlagene Benachrichtigungen sind im Run-Log sichtbar und das fachliche Resultat bleibt erhalten. [Jenkins Mailer](https://plugins.jenkins.io/mailer/) · [Mailpit 1.34.0](https://github.com/axllent/mailpit/releases/tag/v1.34.0)
+## Fehlermails und Abschlussmeldungen konfigurieren
+
+```yaml
+unclassified:
+  gretl:
+    failureNotifications: [agi-betrieb]
+    notifications:
+      - alias: agi-betrieb
+        to: gretl-betrieb@example.invalid
+        branches: ['*']
+      - alias: alw-fachkontakt
+        to: alw-gretl@example.invalid
+        branches: [main]
+        includeTimeouts: true
+```
+
+`failureNotifications` unter `unclassified.gretl` legt die zentralen Empfänger für manuelle und automatische Läufe fest. Ein Job ergänzt sie in `execution.failureNotifications` um Aliase für Fachkontakte. Zentrale Aliase gelten auf ihren freigegebenen Branches. Unbekannte Aliase und für den Branch gesperrte Job-Aliase verhindern das Einreihen. Das Plugin fixiert die wirksamen Adressen beim Einreihen.
+
+Bei `FAILURE` erhalten alle wirksamen Fehlerempfänger eine Mail. `includeTimeouts: true` bezieht ausserdem Lauf- und Review-Fristen ein. `notification` in den zentralen Defaults, den Profildefaults oder `job.yaml.execution` wählt weiterhin den freigegebenen Alias für allgemeine Abschlussmeldungen. Der spezifischste Wert gilt. Jenkins sendet die zutreffende Meldung nach der Bereinigung pro Adresse einmal. Sie enthält Jobname, Branch, Ergebnis und Lauf-Link.
+
+Jenkins bestimmt die SMTP-Verbindung und verwendet den nativen Mail-Schritt mit einer eigenen Frist von 30 Sekunden. Zustellfehler erscheinen im Laufprotokoll. Das fachliche Ergebnis bleibt erhalten. Die lokale Demo liefert an den synthetischen Mailpit-Briefkasten auf localhost. `GRETL_DEMO_MAIL_PORT` ändert dessen HTTP-Port. [Demo-Briefkasten](http://localhost:18025/) · [Jenkins Mailer](https://plugins.jenkins.io/mailer/)
 
 ## Processing-Datenbank pro Lauf
 
